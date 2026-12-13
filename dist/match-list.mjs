@@ -70,6 +70,10 @@ function table(rows, forecast) {
     </tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }
 
+function editFixture(m) {
+  return `<button type="button" class="small-btn fixture-edit" data-action="revise" data-id="${e(m.id)}" aria-label="${e(m.courtName)} 대진 수정">대진 수정</button>`;
+}
+
 export function matchList(s, filter, selected, clock) {
   const people=new Map(s.players.map(p=>[p.id,e(p.name)]));
   const player=people.has(selected)?selected:'';
@@ -88,7 +92,7 @@ export function matchList(s, filter, selected, clock) {
     const card=m=>{
       const sides=m.teams.map((t,i)=>`<div class="lineup-side"><small>${i?'B팀':'A팀'}</small>${t.map(id=>`<strong class="${player===id?'my-name':''}">${name(id)}</strong>`).join('')}</div>`);
       const court=m.courtName??s.courts.find(c=>c.id===m.court)?.name;
-      return `<article class="lineup-card"><h4>${e(court)}</h4><div class="lineup-pair">${sides[0]}<i>VS</i>${sides[1]}</div></article>`;
+      return `<article class="lineup-card"><h4>${e(court)}${m.status==='live'?editFixture(m):''}</h4><div class="lineup-pair">${sides[0]}<i>VS</i>${sides[1]}</div></article>`;
     };
     const block=(title,list,note,kind)=>{
       const visible=list.filter(includesPlayer);
@@ -118,7 +122,7 @@ export function matchList(s, filter, selected, clock) {
       if((filter!=='all' && m.status!==filter) || !includesPlayer(m))return '';
       const active=m.status==='live';
       return `<tr><th scope="row"><small>${i+1}경기</small>${e(m.courtName)}</th>${teamCells(m)}
-        <td><span class="fixtures-status ${active?'ongoing':''}">${active?'경기 중':'완료'}</span><small>${clock(m.start)}${active?' 시작':' – '+clock(m.end)}</small></td></tr>`;
+        <td><span class="fixtures-status ${active?'ongoing':''}">${active?'경기 중':'완료'}</span><small>${clock(m.start)}${active?' 시작':' – '+clock(m.end)}</small>${active?editFixture(m):''}</td></tr>`;
     }).filter(Boolean);
     const empty=confirmed.length?'선택한 조건에 해당하는 대진이 없어요.':'아직 확정된 대진이 없어요. 대진 보드에서 경기를 시작하면 여기에 표시돼요.';
     content=rows.length?table(rows,false):`<div class="empty">${empty}</div>`;
