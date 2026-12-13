@@ -124,7 +124,7 @@ function board(s){
  <aside class="panel next-matches"><div class="panel-head"><h2>다음 대진</h2><span class="next-label">${ready?'지금 배정 가능':'예상 1회차'}</span></div>
  ${nextRows?`<ul>${nextRows}</ul>`:'<p class="empty">코트 1면과 참가자 4명이 필요해요.</p>'}
  ${nextRows && !ready?'<p class="next-note">현재 경기가 모두 끝난 뒤의 예상 조합이에요.</p>':''}
- ${modePicker(s)}<button class="btn primary wide" data-action="assign" ${ready?'':'disabled'}>대진 짜기</button></aside></div>
+ ${modePicker(s)}<button class="btn primary wide" data-action="assign" ${ready?'':'disabled'}>자동 대진 짜기</button><button class="btn wide manual-button" data-action="manual" ${ready?'':'disabled'}>수동 대진 짜기</button></aside></div>
  ${boardMatchList(s)}`;
 }
 function courtCard(s,c,index){
@@ -182,6 +182,24 @@ function sessions(){
  const s=current();
  modal('모임 전환',`<div class="manage-list">${db.sessions.map(x=>`<button class="switch-row" data-action="switch" data-id="${e(x.id)}"><span><b>${e(x.name)}</b><small>${x.demo?'예시 모임 · ':''}${dateLabel(x.date)}</small></span>${x.id===s.id?icon('done'):icon('chev',16)}</button>`).join('')}</div>${action('new','새 모임 시작','btn primary wide','plus')}`)
 }
+function manualDialog(draft){
+ const s=current(), courts=freeCourts(s), queue=waiting(s);
+ if(!courts.length || queue.length<4){notify('빈 코트와 대기자 4명이 필요해요.');return}
+ const courtOptions=courts.map(c=>`<option value="${e(c.id)}" ${draft?.court===c.id?'selected':''}>${e(c.name)}</option>`).join('');
+ const slots=['A팀 첫 번째','A팀 두 번째','B팀 첫 번째','B팀 두 번째'];
+ const fields=slots.map((title,i)=>{
+   const options=queue.map((p,rank)=>`<option value="${e(p.id)}" ${draft?.teams.flat()[i]===p.id?'selected':''}>${e(p.name)} · ${gradeLabel(p.grade)} · 대기 ${rank+1}번</option>`).join('');
+   return label(title,`<select name="slot${i}" required><option value="">참가자 선택</option>${options}</select>`);
+ });
+ modal('수동 대진 짜기',`<form data-form="manual">${label('빈 코트',`<select name="court">${courtOptions}</select>`)}
+ <div class="field-pair">${fields.slice(0,2).join('')}</div><div class="field-pair">${fields.slice(2).join('')}</div>${submit('대진 미리보기')}</form>`);
+ syncManualSlots();
+}
+function syncManualSlots(){
+ const slots=Array.from(document.querySelectorAll('[data-form="manual"] select[name^="slot"]'));
+ const taken=new Set(slots.map(el=>el.value).filter(Boolean));
+ for(const slot of slots)for(const option of slot.options)option.disabled=Boolean(option.value && option.value!==slot.value && taken.has(option.value));
+}
 function courtsDialog(){
  const s=current();
  modal('코트 관리',`<div class="manage-list">${s.courts.map(c=>{const busy=live(s).some(m=>m.court===c.id);return `<div class="manage-row"><div><b>${e(c.name)}</b><small>${busy?'경기 중':'배정 대기'}</small></div>${busy?'':action('edit-court','편집','small-btn','edit',c.id)}</div>`}).join('')||'<p>새 코트를 등록해 주세요.</p>'}</div><form data-form="court-add">${label('새 코트 이름','<input name="name" maxlength="20" required placeholder="예: 체육관 3코트">')}${submit('코트 추가')}</form>`);
@@ -219,6 +237,8 @@ document.addEventListener('click',ev=>{
   modal('코트 편집',`<form data-form="edit-court" data-id="${e(id)}">${label('코트 이름',`<input required name="name" maxlength="20" value="${e(c.name)}">`)}${submit('변경 저장')}</form>${action('remove-court','이 코트 삭제','text-button danger','',id)}`);break;
  }
  case 'remove-court':change(s=>{if(!freeCourts(s).some(c=>c.id===id))throw Error('경기 중인 코트예요.');s.courts=s.courts.filter(c=>c.id!==id)},'빈 코트를 삭제했어요.');break;
+ case 'manual':manualDialog();break;
+ case 'edit-manual':manualDialog(pendingPlan?.plan[0]);break;
  case 'assign': {
   try {
     const plan=id?propose(s,id):nextBoardPlan(s).matches;
@@ -261,6 +281,15 @@ document.addEventListener('submit',ev=>{
  const f=ev.target;if(!f.dataset.form)return;ev.preventDefault();
  const v=Object.fromEntries(new FormData(f));const name=(v.name||'').trim(), id=f.dataset.id;
  switch(f.dataset.form){
+ case 'manual': {
+  const s=current(), seats=[v.slot0,v.slot1,v.slot2,v.slot3], available=new Set(waiting(s).map(p=>p.id));
+  if(!freeCourts(s).some(c=>c.id===v.court) || seats.some(id=>!available.delete(id))){
+    $('#form-error').textContent='빈 코트와 서로 다른 대기자 네 명을 선택해 주세요.';break;
+  }
+  const plan=[{court:v.court,teams:[seats.slice(0,2),seats.slice(2)]}];
+  pendingPlan={base:db,plan};
+  modal('수동 대진 미리보기',matchReport(s,plan)+`<div class="modal-actions">${action('edit-manual','조합 수정','btn')}${action('confirm-plan','이 대진으로 경기 시작','btn primary')}</div>`);break;
+ }
  case 'new':
  change((s,db)=>{if(!name)throw Error('모임 이름을 입력해 주세요.');
  const n=Number(v.courts);if(!Number.isInteger(n)||n<1||n>32)throw Error('코트 수는 1~32면으로 입력해 주세요.');
@@ -276,6 +305,7 @@ document.addEventListener('submit',ev=>{
  }
 });
 document.addEventListener('change',ev=>{
+ if(ev.target.form?.dataset.form==='manual')syncManualSlots();
  if(ev.target.id==='meeting-date')syncDateChoices(ev.target.value);
  if(ev.target.id==='board-grade' || ev.target.id==='board-sort'){
    const field=ev.target.id;
