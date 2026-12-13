@@ -1,7 +1,7 @@
 import {freeCourts, live, finish, waiting, propose, startPlan, players} from './model.mjs';
 import {escapeHtml as e} from './encounters-ui.mjs';
 
-const views = {all:'확정 전체', live:'경기 중', done:'완료', forecast:'예상 3회차'};
+const views = {overview:'지금 · 다음', forecast:'예상 3회차', all:'확정 기록'};
 const forecasts = new WeakMap();
 const nextPlans = new WeakMap();
 
@@ -69,13 +69,31 @@ export function matchList(s, filter, selected, clock) {
   const name=id=>people.get(id)??'이름 미상';
   const team=ids=>ids.map(name).join(' · ');
   const includesPlayer=m=>!player || m.teams.some(t=>t.includes(player));
-  const buttons=Object.entries(views).map(([id,label])=>`<button type="button" data-action="list-view" data-id="${id}" aria-pressed="${filter===id}">${label}</button>`);
+  const buttons=Object.entries(views).map(([id,label])=>`<button type="button" data-action="list-view" data-id="${id}" aria-pressed="${(filter===id || (id==='all' && ['live','done'].includes(filter)))}">${label}</button>`);
+  const archive=['all','live','done'].includes(filter);
+  const historyFilter=archive?'<label>기록 <select id="fixture-status">'+Object.entries({all:'확정 전체',live:'경기 중',done:'완료'}).map(([id,label])=>`<option value="${id}" ${filter===id?'selected':''}>${label}</option>`).join('')+'</select></label>':'';
   const options=s.players.map(p=>`<option value="${e(p.id)}" ${p.id===player?'selected':''}>${name(p.id)}${p.left?' (귀가)':''}</option>`);
   const controls=`<div class="fixtures-controls"><div role="group" aria-label="대진 상태">${buttons.join('')}</div>
-    <label>참가자 <select id="fixture-player"><option value="">전체 참가자</option>${options.join('')}</select></label></div>`;
+    ${historyFilter}<label>참가자 <select id="fixture-player"><option value="">전체 참가자</option>${options.join('')}</select></label></div>`;
   const teamCells=m=>`<td>${team(m.teams[0])}</td><td>${team(m.teams[1])}</td>`;
   let content;
-  if(filter==='forecast'){
+  if(filter==='overview'){
+    const card=m=>{
+      const sides=m.teams.map((t,i)=>`<div class="lineup-side"><small>${i?'B팀':'A팀'}</small>${t.map(id=>`<strong class="${player===id?'my-name':''}">${name(id)}</strong>`).join('')}</div>`);
+      const court=m.courtName??s.courts.find(c=>c.id===m.court)?.name;
+      return `<article class="lineup-card"><h4>${e(court)}</h4><div class="lineup-pair">${sides[0]}<i>VS</i>${sides[1]}</div></article>`;
+    };
+    const block=(title,list,note,kind)=>{
+      const visible=list.filter(includesPlayer);
+      return `<section class="lineup-block ${kind}"><h3>${title}</h3>${visible.length?`<div class="lineup-grid">${visible.map(card).join('')}</div>`:`<p>${note}</p>`}</section>`;
+    };
+    const next=nextBoardPlan(s), current=live(s);
+    const selectedPlayer=s.players.find(p=>p.id===player);
+    const idle=selectedPlayer?.left?'귀가':selectedPlayer?.rest?'휴식 중':'대기';
+    const currentNote=player?name(player)+' · '+idle:'진행 중인 경기가 없어요.';
+    const nextNote=player?name(player)+' · '+(next.ready && current.some(includesPlayer)?'현재 경기 중':idle):'예상 대진이 없어요.';
+    content=block('현재 경기',current,currentNote,'now')+block(next.ready?'다음 경기 · 배정 가능':'다음 회차 · 예상',next.matches,nextNote,'next');
+  }else if(filter==='forecast'){
     const rounds=forecastFor(s);
     const eligible=players(s).some(p=>p.id===player && !p.rest);
     content='<p class="fixtures-note">현재 경기가 모두 끝난 뒤, 매 회차 모든 코트를 함께 배정하는 경우의 예상 대진이에요. 실제 종료 순서와 참석 인원에 따라 달라질 수 있어요.</p>';

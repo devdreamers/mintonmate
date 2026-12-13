@@ -30,7 +30,7 @@ if(!db?.sessions?.length){const initial=example();db={active:initial.id,sessions
 let tab='board', search='', timer;
 let pendingPlan=null, contactPerson='';
 const boardFilters={state:'all',grade:'all',sort:'wait'};
-let fixtureView='all', fixturePlayer='';
+let fixtureView='overview', fixturePlayer='';
 const fullscreenMode=window.matchMedia('(display-mode: fullscreen)');
 let presenting=fullscreenMode.matches;
 let boardScroll=0;
@@ -222,7 +222,7 @@ document.addEventListener('click',ev=>{
  case 'enter-display':openDisplay();break;
  case 'exit-display':closeDisplay();break;
  case 'list-view':
-  if(['all','live','done','forecast'].includes(id)){
+  if(['overview','all','live','done','forecast'].includes(id)){
     fixtureView=id;refreshFixtures();
     $('#fixture-list [aria-pressed="true"]').focus();
   }
@@ -313,6 +313,7 @@ document.addEventListener('change',ev=>{
    $('#board-members').innerHTML=participantGrid(current(),boardFilters);
    document.getElementById(field).focus();
  }
+ if(ev.target.id==='fixture-status'){fixtureView=ev.target.value;refreshFixtures();$('#fixture-status').focus()}
  if(ev.target.id==='fixture-player'){
    fixturePlayer=ev.target.value;refreshFixtures();$('#fixture-player').focus();
  }
