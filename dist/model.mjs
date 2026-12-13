@@ -42,6 +42,12 @@ export function propose(s, courtId) {
   const queue = ready.map(p => ({id:p.id, games:totals.get(p.id) || 0, level:grades.indexOf(p.grade) || 3}));
   return schedule(queue,n,s.matches,modeOf(s)).map((teams,i) => ({teams, court:courts[i].id}));
 }
+export function saveNextTeams(s, teams) {
+  const eligible = new Set(players(s).filter(p => !p.rest).map(p => p.id));
+  if (teams.length !== 2 || teams.some(t => t.length !== 2) ||
+      !teams.flat().every(id => eligible.delete(id))) throw Error('출전 가능한 서로 다른 네 명을 선택해 주세요.');
+  s.nextTeams = teams.map(t => t.slice());
+}
 export function startPlan(s, plan) {
   const available = new Set(waiting(s).map(p => p.id));
   const courts = new Map(freeCourts(s).map(c => [c.id,c]));
@@ -54,6 +60,7 @@ export function startPlan(s, plan) {
     return {id:uid(), court, courtName:target.name, teams, status:'live', start};
   });
   s.matches.push(...matches);
+  if (s.nextTeams && matches.some(m => s.nextTeams.flat().every(id => ids(m).includes(id)))) delete s.nextTeams;
   return matches.length;
 }
 export function assign(s,courtId) {
