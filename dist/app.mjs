@@ -1,0 +1,303 @@
+import {participantGrid, dateChoices} from './club-board.mjs';
+import {matchList, gameDisplay, nextBoardPlan} from './match-list.mjs';
+import {modes, modeOf} from './matching.mjs';
+import {modePicker, matchReport, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
+import {grades, gradeLabel, players, live, done, ids, counts, waiting, freeCourts, addPlayers, session, propose, startPlan, finish, today, example} from './model.mjs';
+const $ = q => document.querySelector(q);
+const key = 'minton-lightning.v1';
+const paths={
+ expand:'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
+ list:'<path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+ grid:'<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>',
+ users:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/>',
+ book:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6m-6 4h6m-6 4h3"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>', court:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M12 5v14M2 9h20M2 15h20"/>',
+ chart:'<path d="M4 20V9m6 11V4m6 16v-7m5 7H2"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+ done:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>', calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+ mix:'<path d="M3 6h3c5 0 7 12 12 12h3m-4-4 4 4-4 4M3 18h3c2 0 3-2 4-4m4-5c2-3 3-3 7-3m-4-4 4 4-4 4"/>',
+ sliders:'<path d="M3 7h6m4 0h8M3 17h11m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="16" cy="17" r="2"/>',
+ bolt:'<path d="m13 2-9 12h7l-1 8 10-13h-8z"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',
+ edit:'<path d="m4 16 11-11 4 4L8 20H4zM13 7l4 4"/>',chev:'<path d="m9 5 7 7-7 7"/>',
+ flag:'<path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/>',layers:'<path d="m3 8 9-5 9 5-9 5zM3 13l9 5 9-5M3 17l9 5 9-5"/>',
+ more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+ search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/>'
+};
+function icon(n,size=18){return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">${paths[n] || ''}</svg>`}
+const tabs={board:['grid','대진 보드'],people:['users','참가자'],history:['book','경기 기록']};
+let raw=null, db, storageOK=true;
+try{raw=localStorage.getItem(key); db=raw && JSON.parse(raw)}catch{storageOK=false}
+if(!db?.sessions?.length){const initial=example();db={active:initial.id,sessions:[initial]};if(storageOK)try{raw=JSON.stringify(db);localStorage.setItem(key,raw)}catch{storageOK=false}}
+let tab='board', search='', timer;
+let pendingPlan=null, contactPerson='';
+const boardFilters={state:'all',grade:'all',sort:'wait'};
+let fixtureView='all', fixturePlayer='';
+const fullscreenMode=window.matchMedia('(display-mode: fullscreen)');
+let presenting=fullscreenMode.matches;
+let boardScroll=0;
+const current=()=>db.sessions.find(s=>s.id===db.active) || db.sessions[0];
+const person=(s,id)=>s.players.find(p=>p.id===id);
+const dateLabel=d=>new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'short',timeZone:'Asia/Seoul'}).format(new Date(d+'T12:00:00+09:00'));
+const clock=t=>new Intl.DateTimeFormat('ko-KR',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Seoul'}).format(t);
+const action=(a,label,cls='btn',ic='',id='')=>`<button type="button" class="${cls}" data-action="${a}" data-id="${e(id)}">${ic?icon(ic,16):''}${label}</button>`;
+function notify(t){$('#toast').textContent=t;$('#toast').classList.add('show');clearTimeout(timer);timer=setTimeout(()=>$('#toast').classList.remove('show'),3300)}
+function move(t){location.hash=t;if(tab===t)render();}
+function render(){
+  tab=Object.hasOwn(tabs,location.hash.slice(1))?location.hash.slice(1):'board';
+  const s=current();
+  document.body.classList.toggle('presenting',presenting);
+  if(presenting){
+    $('#app').innerHTML=gameDisplay(s)+action('exit-display','<span class="sr">전체화면 닫기</span>','display-exit','close');
+    return;
+  }
+  $('#nav').innerHTML=Object.entries(tabs).map(([k,[i,n]])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${icon(i,17)}${n}</a>`).join('');
+  $('#session-btn').innerHTML=icon(s.demo?'plus':'layers',16)+(s.demo?'내 모임 시작':'모임 전환');
+  const pages={board,people:roster,history};
+  const content=pages[tab](s);
+  $('#app').innerHTML=content+`<footer><span>${icon('bolt',14)} 민턴번개</span><span>${storageOK?'이 브라우저에 자동 저장':'브라우저 저장 불가 · 현재 화면에서만 유지'}</span></footer>`;
+}
+function change(fn,message,close=true){
+  try{
+    if(storageOK && localStorage.getItem(key)!==raw){refreshExternal();notify('다른 탭의 변경을 반영했어요. 다시 시도해 주세요.');return}
+    const next=structuredClone(db), s=next.sessions.find(x=>x.id===next.active);
+    const result=fn(s,next);
+    if(storageOK){const serialized=JSON.stringify(next);localStorage.setItem(key,serialized);raw=serialized;}
+    db=next;if(close && $('#modal').open)$('#modal').close();render();
+    if(message)notify(typeof message==='function'?message(result):message);
+  }catch(err){const x=$('#form-error');if($('#modal').open && x)x.textContent=err.message;else notify(err.message)}
+}
+function refreshExternal(){try{const updated=localStorage.getItem(key);if(!updated){location.reload();return}const parsed=JSON.parse(updated);if(!parsed.sessions?.length)return;db=parsed;raw=updated;if($('#modal').open)$('#modal').close();render()}catch{notify('모임 정보를 불러오지 못했어요.')}}
+window.addEventListener('storage',ev=>{if(ev.key===key||ev.key===null)refreshExternal()});
+function scrollToFixtures(){
+  if(!presenting && location.hash==='#matches') requestAnimationFrame(()=>$('#matches')?.scrollIntoView());
+}
+window.addEventListener('hashchange',()=>{render();scrollToFixtures()});
+
+function setDisplay(active){
+  if(presenting===active)return;
+  if(active){
+    boardScroll=window.scrollY;
+    if($('#modal').open)$('#modal').close();
+  }
+  presenting=active;
+  render();
+  if(active){
+    window.scrollTo(0,0);
+    $('#app').focus({preventScroll:true});
+  }else{
+    window.scrollTo(0,boardScroll);
+    (document.querySelector('[data-action="enter-display"]') || $('#app')).focus({preventScroll:true});
+  }
+}
+async function openDisplay(){
+  setDisplay(true);
+  // Some mobile browsers only support the board-only page layout.
+  if(!document.fullscreenElement && document.documentElement.requestFullscreen){
+    try { await document.documentElement.requestFullscreen(); } catch { /* Keep the board visible. */ }
+  }
+}
+function closeDisplay(){
+  setDisplay(false);
+  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+}
+document.addEventListener('fullscreenchange',()=>setDisplay(Boolean(document.fullscreenElement) || fullscreenMode.matches));
+fullscreenMode.addEventListener('change',()=>setDisplay(Boolean(document.fullscreenElement) || fullscreenMode.matches));
+document.addEventListener('keydown',ev=>{
+  if(ev.key==='Escape' && presenting){ev.preventDefault();closeDisplay()}
+});
+function hero(s){
+return `<section class="hero"><div class="hero-copy"><div class="hero-overline"><span class="mini-shuttle">${icon('bolt',14)}</span> 친목 복식 <i></i> ${s.demo?'예시 모임':'내 모임'}</div><h1>${e(s.name)}</h1><div class="hero-date">${icon('calendar',16)}${dateLabel(s.date)}<span>·</span> 자유 복식</div></div><img class="hero-art" src="shuttle-flight.png" alt=""></section>`}
+function stats(s){
+  const entries=[['users','참가자',players(s).length,'명','purple'],['court','사용 중인 코트',live(s).length,' / '+s.courts.length+'면','green'],['clock','대기 인원',waiting(s).length,'명','orange'],['done','완료 경기',done(s).length,'경기','blue']];
+  return `<div class="stats">${entries.map(([ic,name,val,unit,color])=>`<div class="stat"><div class="stat-ic ${color}">${icon(ic,22)}</div><div><div class="stat-label">${name}</div><strong>${val}</strong><small>${unit}</small></div></div>`).join('')}</div>`
+}
+function board(s){
+ const {ready,matches}=nextBoardPlan(s);
+ const courtNames=new Map(s.courts.map(c=>[c.id,e(c.name)]));
+ const names=new Map(s.players.map(p=>[p.id,e(p.name)]));
+ const nextRows=matches.map(m=>`<li><b>${courtNames.get(m.court)}</b><div><span>${m.teams[0].map(i=>names.get(i)).join(' · ')}</span><em>VS</em><span>${m.teams[1].map(i=>names.get(i)).join(' · ')}</span></div></li>`).join('');
+ return `<div class="session-strip">${hero(s)}${stats(s)}</div>
+ <section class="court-section court-deck"><div class="section-head"><h2>코트 현황 <small>${s.courts.length}</small></h2>
+ <div class="board-actions"><a href="#matches" class="text-button">${icon('list',16)} 대진 리스트</a>${action('courts','코트 관리','text-button','sliders')}${action('enter-display','전체화면','small-btn','expand')}</div></div>
+ <div class="courts">${s.courts.map((c,i)=>courtCard(s,c,i)).join('')||`<div class="empty">등록된 코트가 없어요.${action('courts','코트 등록','btn','plus')}</div>`}</div></section>
+ <div class="club-columns"><section class="panel club-members"><div class="panel-head"><h2>참가자 현황 <small>${players(s).length}${s.capacity?' / '+s.capacity:''}</small></h2>${action('add','참가자 추가','text-button add-link','plus')}</div>
+ <div id="board-members">${participantGrid(s,boardFilters)}</div></section>
+ <aside class="panel next-matches"><div class="panel-head"><h2>다음 대진</h2><span class="next-label">${ready?'지금 배정 가능':'예상 1회차'}</span></div>
+ ${nextRows?`<ul>${nextRows}</ul>`:'<p class="empty">코트 1면과 참가자 4명이 필요해요.</p>'}
+ ${nextRows && !ready?'<p class="next-note">현재 경기가 모두 끝난 뒤의 예상 조합이에요.</p>':''}
+ ${modePicker(s)}<button class="btn primary wide" data-action="assign" ${ready?'':'disabled'}>대진 짜기</button></aside></div>
+ ${boardMatchList(s)}`;
+}
+function courtCard(s,c,index){
+ const m=live(s).find(x=>x.court===c.id);
+ const team=(members,idx)=>`<div class="team"><div class="team-tag">TEAM ${idx?'B':'A'}</div>${members.map(id=>{const p=person(s,id);return `<span class="court-player"><b>${e(p.name)}</b><small>${p.grade==='미지정'?'–':e(p.grade)}</small></span>`}).join('')}</div>`;
+ const tint=index%2?'teal':'indigo';
+ return `<article class="court-card ${tint}"><div class="card-top"><h3><span class="court-color"></span>${e(c.name)}</h3><span class="status ${m?'active':''}">${m?'경기 중':'배정 대기'}</span></div><div class="playing-area ${m?'':'vacant'}"><div class="court-lines"><i></i><i></i></div>${m?team(m.teams[0],0)+'<span class="versus">VS</span>'+team(m.teams[1],1):'<div class="vacant-label">'+icon('court',27)+'<b>빈 코트</b></div>'}</div>${m?action('encounters','이전 만남 기록','text-button court-history','users',m.id):''}<div class="court-actions">${m?`<span>${icon('clock',14)} ${clock(m.start)} 시작</span><div>${action('finish','경기 종료','small-btn','',m.id)}${action('match-menu','<span class="sr">경기 옵션</span>','icon-btn','more',m.id)}</div>`:`<span>복식 2 대 2</span><button class="small-btn" data-action="assign" data-id="${e(c.id)}" ${waiting(s).length<4?'disabled':''}>이 코트 배정</button>`}</div></article>`
+}
+
+function subHead(s,title,button){return `<div class="subhead"><div><p>${e(s.name)} · ${s.demo?'예시 모임':dateLabel(s.date)}</p><h1>${title}</h1></div>${button||''}</div>`}
+function boardMatchList(s){
+ return `<section id="matches" class="board-fixtures"><div class="section-head"><h2>대진 리스트</h2>
+ ${action('enter-display','전체화면','small-btn','expand')}</div>
+ <div id="fixture-list">${matchList(s,fixtureView,fixturePlayer,clock)}</div></section>`;
+}
+function refreshFixtures(){
+ $('#fixture-list').innerHTML=matchList(current(),fixtureView,fixturePlayer,clock);
+}
+function roster(s){
+ return subHead(s,'참가자',action('add','참가자 추가','btn primary','plus'))+`<div class="panel roster"><div class="list-top"><h2>참가 명단 <small>${players(s).length}</small></h2><label class="search">${icon('search',16)}<input id="search" type="search" value="${e(search)}" placeholder="이름 검색" aria-label="참가자 이름 검색"></label></div><div id="people-rows">${peopleRows(s)}</div></div>`
+}
+function peopleRows(s){
+ const total=counts(s), all=players(s).filter(p=>p.name.toLowerCase().includes(search.toLowerCase()));
+ if(!all.length)return '<div class="empty">'+(search?'검색한 이름이 없어요.':'참가자를 추가해 첫 대진을 준비하세요.')+'</div>';
+ return all.map(p=>{const m=live(s).find(m=>ids(m).includes(p.id));return `<div class="person-row"><span class="avatar">${e(p.name.slice(-2))}</span><div class="person-name"><b>${e(p.name)}</b><small>${gradeLabel(p.grade)} · ${total.get(p.id)||0}게임</small></div><span class="pill ${m?'inplay':p.rest?'rest':'wait'}">${m?e(m.courtName)+' 경기 중':p.rest?'휴식 중':'대기 중'}</span>${action('player','관리','small-btn','',p.id)}</div>`}).join('')
+}
+function history(s){
+ const finished=done(s).slice().reverse().sort((a,b)=>b.end-a.end);
+ return subHead(s,'경기 기록')+`${s.players.length?'<section class="panel contacts" id="contacts">'+contactOverview(s,contactPerson)+'</section>':''}<section class="panel"><div class="list-top"><h2>완료된 복식 경기 <small>${finished.length}</small></h2></div>${finished.length?finished.map(m=>{const team=t=>t.map(id=>e(person(s,id)?.name)).join(' · ');return `<div class="history-row"><div><strong>${e(m.courtName)}</strong><small>${clock(m.start)} – ${clock(m.end)}</small></div><div class="history-teams">${team(m.teams[0])}<em>VS</em>${team(m.teams[1])}</div></div>`}).join(''):'<div class="empty">'+icon('book',30)+'<b>아직 완료된 경기가 없어요.</b><p>코트에서 경기를 종료하면 두 팀의 기록이 여기에 쌓여요.</p></div>'}</section>`
+}
+
+function modal(title,body){
+ $('#modal-inner').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2><button type="button" class="icon-btn" data-action="close" aria-label="닫기">${icon('close',20)}</button></div>${body}<p role="alert" id="form-error"></p>`;
+ if(!$('#modal').open)$('#modal').showModal();
+}
+const label=(name,ctrl)=>`<label class="field"><span>${name}</span>${ctrl}</label>`;
+const opts=g=>grades.map(v=>`<option ${v===g?'selected':''} value="${v}">${gradeLabel(v)}</option>`).join('');
+const submit=t=>`<button class="btn primary wide" type="submit">${t}</button>`;
+function newMeeting(){
+ const start=today();
+ const modeChoices=Object.entries(modes).map(([value,title])=>`<option value="${value}">${title}</option>`).join('');
+ modal('새 모임 시작',`<form data-form="new">
+ ${label('모임 이름','<input name="name" required maxlength="32" placeholder="예: 수요 민턴 모임" autofocus>')}
+ <div class="field"><span>운동 날짜</span>${dateChoices(start)}<input type="date" name="date" id="meeting-date" aria-label="운동 날짜" value="${start}" required></div>
+ <div class="field-pair">${label('코트 수','<input name="courts" type="number" min="1" max="32" value="2" required>')}
+ ${label('정원 (선택)','<input name="capacity" type="number" step="1" min="4" placeholder="제한 없음">')}</div>
+ ${label('친목 대진 방식',`<select name="mode">${modeChoices}</select>`)}
+ ${label('참가자 이름 (선택)','<textarea name="names" rows="3" placeholder="이름을 쉼표나 줄바꿈으로 구분해 주세요."></textarea>')}
+ ${submit('모임 시작')}</form>`);
+}
+function syncDateChoices(value){
+ for(const b of document.querySelectorAll('[data-action="pick-date"]'))b.setAttribute('aria-pressed',String(b.dataset.id===value));
+}
+function sessions(){
+ const s=current();
+ modal('모임 전환',`<div class="manage-list">${db.sessions.map(x=>`<button class="switch-row" data-action="switch" data-id="${e(x.id)}"><span><b>${e(x.name)}</b><small>${x.demo?'예시 모임 · ':''}${dateLabel(x.date)}</small></span>${x.id===s.id?icon('done'):icon('chev',16)}</button>`).join('')}</div>${action('new','새 모임 시작','btn primary wide','plus')}`)
+}
+function courtsDialog(){
+ const s=current();
+ modal('코트 관리',`<div class="manage-list">${s.courts.map(c=>{const busy=live(s).some(m=>m.court===c.id);return `<div class="manage-row"><div><b>${e(c.name)}</b><small>${busy?'경기 중':'배정 대기'}</small></div>${busy?'':action('edit-court','편집','small-btn','edit',c.id)}</div>`}).join('')||'<p>새 코트를 등록해 주세요.</p>'}</div><form data-form="court-add">${label('새 코트 이름','<input name="name" maxlength="20" required placeholder="예: 체육관 3코트">')}${submit('코트 추가')}</form>`);
+}
+function playerDialog(id){
+ const s=current(),p=person(s,id),busy=live(s).some(m=>ids(m).includes(id));
+ if(!p || p.left)return;
+ modal('참가자 관리',`<form data-form="edit-player" data-id="${e(id)}">${label('이름',`<input name="name" required maxlength="20" value="${e(p.name)}">`)}${label('급수',`<select name="grade">${opts(p.grade)}</select>`)}${submit('변경 저장')}</form>${busy?'<p class="help">경기 종료 후 휴식하거나 귀가 처리할 수 있어요.</p>':`<div class="modal-actions">${action('rest',p.rest?'대기 복귀':'잠시 휴식','btn','clock',id)}${action('leave-check','귀가 처리','btn','',id)}</div>`}`)
+}
+document.addEventListener('click',ev=>{
+ const b=ev.target.closest('[data-action]');if(!b || b.disabled)return;
+ const a=b.dataset.action,id=b.dataset.id,s=current();
+ switch(a){
+ case 'roster-filter':
+  boardFilters.state=id;
+  $('#board-members').innerHTML=participantGrid(s,boardFilters);
+  $('#board-members [aria-pressed="true"]').focus();break;
+ case 'pick-date':
+  $('#meeting-date').value=id;syncDateChoices(id);break;
+ case 'enter-display':openDisplay();break;
+ case 'exit-display':closeDisplay();break;
+ case 'list-view':
+  if(['all','live','done','forecast'].includes(id)){
+    fixtureView=id;refreshFixtures();
+    $('#fixture-list [aria-pressed="true"]').focus();
+  }
+  break;
+ case 'close':$('#modal').close();break;
+ case 'new':newMeeting();break;
+ case 'switch':change((s,db)=>{db.active=id},'모임을 전환했어요.');search='';move('board');break;
+ case 'add':modal('참가자 추가',`<form data-form="add">${label('이름 또는 닉네임','<textarea name="names" rows="3" required autofocus placeholder="예: 지우, 민준, 서연, 도윤"></textarea>')}<p class="help">여러 명은 쉼표나 줄바꿈으로 구분해 주세요.</p>${label('급수',`<select name="grade">${opts('미지정')}</select>`)}${submit('참가자 등록')}</form>`);break;
+ case 'courts':courtsDialog();break;
+ case 'edit-court':{
+  const c=s.courts.find(c=>c.id===id);if(!c)return;
+  modal('코트 편집',`<form data-form="edit-court" data-id="${e(id)}">${label('코트 이름',`<input required name="name" maxlength="20" value="${e(c.name)}">`)}${submit('변경 저장')}</form>${action('remove-court','이 코트 삭제','text-button danger','',id)}`);break;
+ }
+ case 'remove-court':change(s=>{if(!freeCourts(s).some(c=>c.id===id))throw Error('경기 중인 코트예요.');s.courts=s.courts.filter(c=>c.id!==id)},'빈 코트를 삭제했어요.');break;
+ case 'assign': {
+  try {
+    const plan=id?propose(s,id):nextBoardPlan(s).matches;
+    if(!id && !nextBoardPlan(s).ready)throw Error('대기 중인 참가자 4명과 빈 코트가 필요해요.');
+    pendingPlan={base:db,plan};
+    const quartet=plan[0].teams.flat();
+    const last=done(s).filter(m=>ids(m).some(id=>quartet.includes(id))).sort((a,b)=>b.end-a.end)[0];
+    const justReplayed=plan.length===1 && waiting(s).length===4 && live(s).length>0 &&
+      last && ids(last).every(id=>quartet.includes(id));
+    const waitHint=justReplayed?'<p class="repeat-hint">지금 배정하면 직전 경기의 네 명이 다시 만나요. 다른 코트가 끝난 뒤 대진을 짜면 더 많은 사람과 섞을 수 있어요.</p>':'';
+    modal('다음 대진 미리보기',`<p class="modal-copy">${modes[modeOf(s)]} · 완료된 경기 기준</p>${waitHint}${matchReport(s,plan)}${justReplayed?action('close','다른 코트 기다리기','btn wide wait-later'):''}${action('confirm-plan','이 대진으로 경기 시작','btn primary wide','done')}`);
+  } catch(err){notify(err.message)}
+  break;
+ }
+ case 'confirm-plan': {
+  if(!pendingPlan || pendingPlan.base!==db){$('#modal').close();notify('명단이 바뀌었어요. 대진을 다시 짜 주세요.');break}
+  change(s=>startPlan(s,pendingPlan.plan),n=>n+'개 코트에 복식 대진을 배정했어요.');break;
+ }
+ case 'encounters':{
+  const match=live(s).find(m=>m.id===id);
+  if(match)modal('코트 만남 기록',matchReport(s,[match]));
+  break;
+ }
+ case 'finish':{
+  const m=live(s).find(m=>m.id===id);if(!m)return;
+  modal('경기를 종료할까요?',`<p class="modal-copy"><b>${e(m.courtName)}</b> 경기를 기록하고 네 명을 대기 명단으로 돌려보내요.</p><div class="recap">${m.teams.map(t=>t.map(i=>e(person(s,i).name)).join(' · ')).join(' <em>VS</em> ')}</div>${action('end','경기 종료','btn primary wide','done',id)}`);break;
+ }
+ case 'end':change(s=>finish(s,id),'경기를 기록했어요. 다음 대진을 배정할 수 있어요.');break;
+ case 'match-menu':modal('대진 배정 취소',`<p class="modal-copy">시작하지 않은 대진을 취소하면 네 명이 원래 대기 순서로 돌아가요. 경기 수에는 포함되지 않아요.</p>${action('cancel-match','배정 취소','btn wide','',id)}`);break;
+ case 'cancel-match':change(s=>{s.matches=s.matches.filter(m=>!(m.id===id && m.status==='live'))},'배정을 취소했어요.');break;
+ case 'player':playerDialog(id);break;
+ case 'rest':change(s=>{const p=person(s,id);if(live(s).some(m=>ids(m).includes(id)))throw Error('경기 중인 참가자예요.');p.rest=!p.rest;if(!p.rest)p.since=++s.tick;return p.rest},v=>v?'휴식 중으로 변경했어요.':'대기 명단에 복귀했어요.');break;
+ case 'leave-check':modal('귀가 처리',`<p class="modal-copy">${e(person(s,id).name)} 님을 오늘 참가 명단에서 제외해요. 완료한 경기 기록은 보관해요.</p>${action('leave','귀가 처리','btn primary wide','',id)}`);break;
+ case 'leave':change(s=>{if(live(s).some(m=>ids(m).includes(id)))throw Error('경기 중인 참가자예요.');person(s,id).left=true},'귀가 처리했어요.');break;
+ }
+});
+$('#session-btn').onclick=()=>current().demo && db.sessions.length===1?newMeeting():sessions();
+const split=txt=>String(txt||'').split(/[,\n，]/);
+document.addEventListener('submit',ev=>{
+ const f=ev.target;if(!f.dataset.form)return;ev.preventDefault();
+ const v=Object.fromEntries(new FormData(f));const name=(v.name||'').trim(), id=f.dataset.id;
+ switch(f.dataset.form){
+ case 'new':
+ change((s,db)=>{if(!name)throw Error('모임 이름을 입력해 주세요.');
+ const n=Number(v.courts);if(!Number.isInteger(n)||n<1||n>32)throw Error('코트 수는 1~32면으로 입력해 주세요.');
+ const x=session(name,n,v.date);
+ if(v.capacity){const cap=Number(v.capacity);if(!Number.isSafeInteger(cap)||cap<4)throw Error('정원은 4명 이상의 정수로 입력해 주세요.');x.capacity=cap}
+ if(Object.hasOwn(modes,v.mode))x.mode=v.mode;
+ if(v.names.trim())addPlayers(x,split(v.names));db.sessions.push(x);db.active=x.id},'새 모임을 시작했어요.');
+ if(!$('#modal').open){search='';move('board')}break;
+ case 'add':change(s=>addPlayers(s,split(v.names),v.grade),'참가자를 등록했어요.');break;
+ case 'edit-player':change(s=>{if(!name)throw Error('이름을 입력해 주세요.');if(players(s).some(p=>p.id!==id && p.name===name))throw Error('이미 등록된 이름이에요.');const p=person(s,id);p.name=name;p.grade=v.grade},'참가자 정보를 저장했어요.');break;
+ case 'edit-court':
+ case 'court-add':change(s=>{if(!name)throw Error('코트 이름을 입력해 주세요.');if(s.courts.some(c=>c.id!==id && c.name===name))throw Error('이미 등록된 코트 이름이에요.');if(id){if(!freeCourts(s).some(c=>c.id===id))throw Error('경기 중인 코트예요.');s.courts.find(c=>c.id===id).name=name}else s.courts.push({id:crypto.randomUUID(),name})},'코트를 저장했어요.');break;
+ }
+});
+document.addEventListener('change',ev=>{
+ if(ev.target.id==='meeting-date')syncDateChoices(ev.target.value);
+ if(ev.target.id==='board-grade' || ev.target.id==='board-sort'){
+   const field=ev.target.id;
+   boardFilters[field==='board-grade'?'grade':'sort']=ev.target.value;
+   $('#board-members').innerHTML=participantGrid(current(),boardFilters);
+   document.getElementById(field).focus();
+ }
+ if(ev.target.id==='fixture-player'){
+   fixturePlayer=ev.target.value;refreshFixtures();$('#fixture-player').focus();
+ }
+ if(ev.target.id==='match-mode'){
+   const mode=ev.target.value;
+   if(Object.hasOwn(modes,mode))change(s=>{s.mode=mode},'대진 옵션을 저장했어요.');
+ }
+ if(ev.target.id==='contact-person'){
+   contactPerson=ev.target.value;
+   $('#contacts').innerHTML=contactOverview(current(),contactPerson);
+   $('#contact-person').focus();
+ }
+});
+$('#modal').addEventListener('close',()=>{pendingPlan=null});
+document.addEventListener('input',ev=>{if(ev.target.id==='search'){search=ev.target.value;$('#people-rows').innerHTML=peopleRows(current())}});
+$('#modal').addEventListener('click',ev=>{if(ev.target!==$('#modal'))return;const rect=$('#modal').getBoundingClientRect();if(ev.clientX<rect.left||ev.clientX>rect.right||ev.clientY<rect.top||ev.clientY>rect.bottom)$('#modal').close()});
+render();
+scrollToFixtures();

@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {session,addPlayers,assign,finish,live} from '../dist/model.mjs';
+import {gameDisplay,matchList} from '../dist/match-list.mjs';
+
+test('the display shows active and forecast teams only and shares the list forecast',()=>{
+  const s=session('모임',3,'2026-12-13');
+  addPlayers(s,Array.from({length:12},(_,i)=>'참가자'+i));
+  assign(s);
+  const first=live(s)[0];
+  finish(s,first.id);
+  s.courts=s.courts.filter(c=>c.id!==first.court);
+  const saved=JSON.stringify(s);
+  const html=gameDisplay(s);
+  const future=html.split('class="display-future"')[1];
+  const current=html.split('class="display-future"')[0];
+  const list=matchList(s,'forecast','',()=> '19:00');
+  assert.equal((current.match(/class="display-match"/g)||[]).length,2);
+  assert.equal((future.match(/class="display-match"/g)||[]).length,6);
+  assert.doesNotMatch(html,/코트 1|완료|대기 명단|경기 종료|참가자 추가|대진 옵션/);
+  const teams=Array.from(future.matchAll(/<div class="display-teams"><span>(.*?)<\/span><i>VS<\/i><span>(.*?)<\/span>/g));
+  assert.equal(teams.length,6);
+  for(const [,a,b] of teams)assert.ok(list.includes('<td>'+a+'</td><td>'+b+'</td>'));
+  assert.equal(JSON.stringify(s),saved);
+  const empty=gameDisplay(session('새 모임',0,'2026-12-13'));
+  assert.match(empty,/진행 중인 경기가 없어요/);
+  assert.match(empty,/예정된 대진이 없어요/);
+});
+
+test('home and legacy link embed the list; display mode enters, updates and exits',async()=>{
+  const elements=new Map(), docEvents=new Map(), winEvents=new Map(), mediaEvents=new Map();
+  const bodyClasses=new Set(), data=new Map();
+  function element(selector){
+    if(!elements.has(selector)) elements.set(selector,{innerHTML:'',focus(){},scrollIntoView(){},addEventListener(){}});
+    return elements.get(selector);
+  }
+  const media={matches:false,addEventListener:(event,fn)=>mediaEvents.set(event,fn)};
+  const doc={
+    querySelector:element,addEventListener:(event,fn)=>docEvents.set(event,fn),
+    body:{classList:{toggle:(key,active)=>active?bodyClasses.add(key):bodyClasses.delete(key)}},
+    documentElement:{},fullscreenElement:null
+  };
+  globalThis.document=doc;
+  globalThis.window={matchMedia:()=>media,addEventListener:(event,fn)=>winEvents.set(event,fn),scrollTo(){},scrollY:0};
+  globalThis.location={hash:'#board'};
+  globalThis.requestAnimationFrame=fn=>fn();
+  globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+  await import('../dist/app.mjs');
+  const app=element('#app'), nav=element('#nav');
+  assert.doesNotMatch(nav.innerHTML,/#matches/);
+  assert.match(app.innerHTML,/id="fixture-list"/);
+  location.hash='#matches';winEvents.get('hashchange')();
+  assert.match(app.innerHTML,/코트 현황/);
+  const click=action=>docEvents.get('click')({target:{closest:()=>({dataset:{action}})}});
+  // Mobile fallback without a native fullscreen API.
+  click('enter-display');
+  assert.ok(bodyClasses.has('presenting'));
+  assert.match(app.innerHTML,/현재 경기 중/);
+  assert.doesNotMatch(app.innerHTML,/id="fixture-list"|대기 명단|코트 관리|대진 옵션/);
+  const key='minton-lightning.v1', db=JSON.parse(data.get(key));
+  const meeting=db.sessions[0];
+  for(const m of live(meeting))finish(meeting,m.id);
+  data.set(key,JSON.stringify(db));winEvents.get('storage')({key});
+  assert.match(app.innerHTML,/진행 중인 경기가 없어요/);
+  docEvents.get('keydown')({key:'Escape',preventDefault(){}});
+  assert.ok(!bodyClasses.has('presenting'));
+  assert.match(app.innerHTML,/id="fixture-list"/);
+  // Browser-controlled fullscreen changes, independently of the page button.
+  media.matches=true;mediaEvents.get('change')();
+  assert.match(app.innerHTML,/class="game-display"/);
+  media.matches=false;mediaEvents.get('change')();
+  assert.match(app.innerHTML,/id="fixture-list"/);
+  let requests=0,exits=0;
+  doc.documentElement.requestFullscreen=async()=>{requests++;doc.fullscreenElement=doc.documentElement;docEvents.get('fullscreenchange')()};
+  doc.exitFullscreen=async()=>{exits++;doc.fullscreenElement=null;docEvents.get('fullscreenchange')()};
+  click('enter-display');click('exit-display');
+  assert.deepEqual([requests,exits],[1,1]);
+  assert.match(app.innerHTML,/id="fixture-list"/);
+});
