@@ -59,6 +59,14 @@ export function startPlan(s, plan) {
 export function assign(s,courtId) {
   return startPlan(s,propose(s,courtId));
 }
+export function editMatch(s, id, teams) {
+  const m=live(s).find(m=>m.id===id);
+  if(!m)throw Error('이미 종료된 경기예요.');
+  const eligible=new Set([...ids(m),...waiting(s).map(p=>p.id)]);
+  if(teams.length!==2 || teams.some(t=>t.length!==2) || !teams.flat().every(id=>eligible.delete(id)))
+    throw Error('현재 출전 선수와 대기자 중 서로 다른 네 명을 선택해 주세요.');
+  m.teams=teams.map(t=>t.slice());
+}
 export function finish(s,id) {
   const m=live(s).find(m=>m.id===id);
   if(!m) throw Error('이미 처리된 경기예요.');

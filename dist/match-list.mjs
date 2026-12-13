@@ -28,8 +28,15 @@ function forecastFor(s) {
 
 export function nextBoardPlan(s) {
   if(!nextPlans.has(s)){
-    const ready=freeCourts(s).length>0 && waiting(s).length>=4;
-    const matches=ready?propose(s):(forecastFor(s)[0]?.matches??[]);
+    const court=freeCourts(s)[0];
+    const ready=Boolean(court) && waiting(s).length>=4;
+    let matches=[];
+    if(ready)matches=propose(s,court.id);
+    else if(!court && s.courts.length && waiting(s).length>=4){
+      const pending={id:'next-available',name:'먼저 비는 코트'};
+      const projected={...s,courts:[...s.courts,pending]};
+      matches=propose(projected,pending.id).map(m=>({...m,courtName:pending.name}));
+    }
     nextPlans.set(s,{ready,matches});
   }
   return nextPlans.get(s);
