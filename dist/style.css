@@ -99,3 +99,5 @@ body.presenting #app{max-width:none;margin:0;padding:clamp(18px,3vw,50px);outlin
 @media(max-width:640px){.lineup-block{padding:12px}.lineup-card{display:grid;grid-template-columns:minmax(58px,24%) 1fr}.lineup-card h4{display:grid;align-items:center;overflow-wrap:anywhere}.lineup-pair{padding:7px}.lineup-grid{grid-template-columns:1fr}}
 .lineup-card h4{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.fixtures-table .fixture-edit{margin-top:5px}.fixture-edit{font-weight:650;color:#3f4352}
 @media(max-width:640px){.lineup-card h4{align-content:center}.lineup-card .fixture-edit{padding:5px;font-size:.78rem;white-space:normal}}
+
+.display-future>ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:12px}.display-future .display-match{background:white;border:1px solid var(--line);border-radius:13px;padding:16px}

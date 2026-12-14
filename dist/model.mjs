@@ -42,12 +42,54 @@ export function propose(s, courtId) {
   const queue = ready.map(p => ({id:p.id, games:totals.get(p.id) || 0, level:grades.indexOf(p.grade) || 3}));
   return schedule(queue,n,s.matches,modeOf(s)).map((teams,i) => ({teams, court:courts[i].id}));
 }
-export function saveNextTeams(s, teams) {
+function validateTeams(s, teams) {
   const eligible = new Set(players(s).filter(p => !p.rest).map(p => p.id));
   if (teams.length !== 2 || teams.some(t => t.length !== 2) ||
       !teams.flat().every(id => eligible.delete(id))) throw Error('출전 가능한 서로 다른 네 명을 선택해 주세요.');
-  s.nextTeams = teams.map(t => t.slice());
+
 }
+// Older sessions could store one explicitly edited fixture.
+export const fixtures = s => s.fixtures ?? (s.nextTeams ? [{id:'legacy',teams:s.nextTeams}] : []);
+
+export function saveFixture(s, teams, id) {
+  validateTeams(s, teams);
+  const list=fixtures(s).slice();
+  const fixture={id:id || uid(), teams:teams.map(team=>team.slice())};
+  if(id){
+    const index=list.findIndex(m=>m.id===id);
+    if(index<0) throw Error('이미 배정된 대진이에요.');
+    list[index]=fixture;
+  }else list.push(fixture);
+  s.fixtures=list;
+  delete s.nextTeams;
+}
+
+export function autoFixture(s) {
+  // Project live and already planned games into the scheduler's history only.
+  const projected=structuredClone(s);
+  for(const match of live(projected)) finish(projected,match.id);
+  for(const m of fixtures(s)){
+    projected.matches.push({teams:m.teams,status:'done'});
+    const since=++projected.tick;
+    for(const p of projected.players) if(ids(m).includes(p.id)) p.since=since;
+  }
+  projected.courts=[{id:'planned'}];
+  return propose(projected)[0].teams;
+}
+
+export function readyFixtures(s) {
+  const available=new Set(waiting(s).map(p=>p.id));
+  return fixtures(s).filter(m=>ids(m).every(id=>available.has(id)));
+}
+
+export function startFixture(s,id,court=freeCourts(s)[0]?.id) {
+  const list=fixtures(s), fixture=list.find(m=>m.id===id);
+  if(!fixture) throw Error('이미 배정된 대진이에요.');
+  startPlan(s,[{teams:fixture.teams,court}]);
+  s.fixtures=list.filter(m=>m.id!==id);
+  delete s.nextTeams;
+}
+
 export function startPlan(s, plan) {
   const available = new Set(waiting(s).map(p => p.id));
   const courts = new Map(freeCourts(s).map(c => [c.id,c]));
@@ -60,7 +102,6 @@ export function startPlan(s, plan) {
     return {id:uid(), court, courtName:target.name, teams, status:'live', start};
   });
   s.matches.push(...matches);
-  if (s.nextTeams && matches.some(m => s.nextTeams.flat().every(id => ids(m).includes(id)))) delete s.nextTeams;
   return matches.length;
 }
 export function assign(s,courtId) {

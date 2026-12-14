@@ -18,7 +18,7 @@ export function matchReport(s, plan) {
     const meetings=teamPairs(teams).map(pair=>({...pair, prior:lookup(pair.a,pair.b)}));
     const first=meetings.filter(pair=>pair.prior.total===0).length;
     const team=t=>t.map(id=>names.get(id)).join(' · ');
-    return `<section class="proposal-court"><h3>${escapeHtml(s.courts.find(c=>c.id===court)?.name||'코트')}</h3>
+    return `<section class="proposal-court"><h3>${escapeHtml(s.courts.find(c=>c.id===court)?.name||'예정 경기')}</h3>
     <div class="recap">${team(teams[0])} <em>VS</em> ${team(teams[1])}</div>
     <details><summary>처음 만나는 조합 <b>${first} / 6</b> <span>기록 보기</span></summary>
     <table class="pairs-table"><thead><tr><th>이번 조합</th><th>이전 파트너</th><th>이전 상대</th></tr></thead>

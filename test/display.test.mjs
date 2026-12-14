@@ -1,30 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {session,addPlayers,assign,finish,live} from '../dist/model.mjs';
+import {session,addPlayers,assign,finish,live,saveFixture} from '../dist/model.mjs';
 import {gameDisplay,matchList} from '../dist/match-list.mjs';
 
-test('the display shows active and forecast teams only and shares the list forecast',()=>{
-  const s=session('모임',3,'2026-12-13');
+test('display only contains current games and explicitly saved fixtures',()=>{
+  const s=session('모임',2,'2026-12-13');
   addPlayers(s,Array.from({length:12},(_,i)=>'참가자'+i));
   assign(s);
-  const first=live(s)[0];
-  finish(s,first.id);
-  s.courts=s.courts.filter(c=>c.id!==first.court);
-  const saved=JSON.stringify(s);
-  const html=gameDisplay(s);
-  const future=html.split('class="display-future"')[1];
-  const current=html.split('class="display-future"')[0];
-  const list=matchList(s,'forecast','',()=> '19:00');
-  assert.equal((current.match(/class="display-match"/g)||[]).length,2);
-  assert.equal((future.match(/class="display-match"/g)||[]).length,6);
-  assert.doesNotMatch(html,/코트 1|완료|대기 명단|경기 종료|참가자 추가|대진 옵션/);
-  const teams=Array.from(future.matchAll(/<div class="display-teams"><span>(.*?)<\/span><i>VS<\/i><span>(.*?)<\/span>/g));
-  assert.equal(teams.length,6);
-  for(const [,a,b] of teams)assert.ok(list.includes('<td>'+a+'</td><td>'+b+'</td>'));
-  assert.equal(JSON.stringify(s),saved);
-  const empty=gameDisplay(session('새 모임',0,'2026-12-13'));
-  assert.match(empty,/진행 중인 경기가 없어요/);
-  assert.match(empty,/예정된 대진이 없어요/);
+  assert.match(gameDisplay(s),/예정된 대진이 없어요/);
+  saveFixture(s,live(s)[0].teams);
+  const html=gameDisplay(s), [active,future]=html.split('class="display-future"');
+  assert.equal((active.match(/class="display-match"/g)||[]).length,2);
+  assert.equal((future.match(/class="display-match"/g)||[]).length,1);
+  assert.doesNotMatch(html,/예상|data-action/);
 });
 
 test('home and legacy link embed the list; display mode enters, updates and exits',async()=>{
