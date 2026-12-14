@@ -1,3 +1,4 @@
+import {fetchAttendance,applyAttendance} from './attendance.mjs';
 import {participantGrid, dateChoices} from './club-board.mjs';
 import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
@@ -116,8 +117,8 @@ function board(s){
  <section class="court-section court-deck"><div class="section-head"><h2>코트 현황 <small>${s.courts.length}</small></h2>
  <div class="board-actions"><a href="#matches" class="text-button">${icon('list',16)} 대진 리스트</a>${action('courts','코트 관리','text-button','sliders')}${action('enter-display','전체화면','small-btn','expand')}</div></div>
  <div class="courts">${s.courts.map((c,i)=>courtCard(s,c,i)).join('')||`<div class="empty">등록된 코트가 없어요.${action('courts','코트 등록','btn','plus')}</div>`}</div></section>
- <div class="club-columns"><section class="panel club-members"><div class="panel-head"><h2>참가자 현황 <small>${players(s).length}${s.capacity?' / '+s.capacity:''}</small></h2>${action('add','참가자 추가','text-button add-link','plus')}</div>
- <div id="board-members">${participantGrid(s,boardFilters)}</div></section>
+ <div class="club-columns"><section class="panel club-members"><div class="panel-head"><h2>참가자 현황 <small>${players(s).length}${s.capacity?' / '+s.capacity:''}</small></h2><div class="attendance-actions">${action('attendance','출석 체크'+(s.checkinToken?' · '+s.players.filter(p=>p.checkinId).length+'명':''),'small-btn','users')}${action('add','참가자 추가','text-button add-link','plus')}</div></div>
+ <p id="attendance-sync" role="status">${s.checkinPending?'명단 반영 대기 '+s.checkinPending+'명':''}</p><div id="board-members">${participantGrid(s,boardFilters)}</div></section>
  <aside class="panel next-matches"><div class="panel-head"><h2>대진 짜기</h2></div>
  ${modePicker(s)}<button class="btn primary wide" data-action="assign" ${canCreate?'':'disabled'}>자동 대진 짜기</button><button class="btn wide manual-button" data-action="manual" ${canCreate?'':'disabled'}>수동 대진 짜기</button></aside></div>
  ${boardMatchList(s)}`;
@@ -231,6 +232,12 @@ document.addEventListener('click',ev=>{
   if(fixture)manualDialog(fixture,true);
   break;
  }
+ case 'attendance':syncAttendance(true);break;
+ case 'copy-attendance':{
+  const input=$('#attendance-url');
+  navigator.clipboard?.writeText(input.value).then(()=>notify('출석 링크를 복사했어요.')).catch(()=>input.select());
+  input.select();break;
+ }
  case 'manual':manualDialog();break;
  case 'assign':{
   try{
@@ -267,6 +274,41 @@ document.addEventListener('click',ev=>{
  }
 });
 $('#session-btn').onclick=()=>current().demo && db.sessions.length===1?newMeeting():sessions();
+function showAttendanceLink(token){
+     const url=location.origin+'/checkin/'+token;
+     modal('참가자 출석 체크',label('참가자에게 공유할 링크',`<input id="attendance-url" readonly value="${e(url)}">`)+
+       '<p class="help">참가자가 이름을 입력하고 출석하면 이 모임의 참가자 명단에 반영돼요.</p>'+
+       action('copy-attendance','출석 링크 복사','btn primary wide'));
+}
+let attendanceBusy=false;
+async function syncAttendance(openLink=false){
+ const s=current();
+ if(openLink && s.checkinToken){
+   showAttendanceLink(s.checkinToken);
+   return;
+ }
+ if(attendanceBusy || (!openLink && (!s.checkinToken || document.hidden || $('#modal').open)))return;
+ attendanceBusy=true;
+ try{
+   const data=await fetchAttendance(s);
+   if(current().id!==s.id)return;
+   const updated=structuredClone(current());
+   applyAttendance(updated,data);
+   if(JSON.stringify(updated)!==JSON.stringify(current()))
+     change(target=>applyAttendance(target,data),'',false);
+   if(openLink && current().id===s.id && current().checkinToken){
+     showAttendanceLink(current().checkinToken);
+   }
+   const status=$('#attendance-sync');
+   if(status)status.textContent=current().checkinPending?'명단 반영 대기 '+current().checkinPending+'명 · 이름과 정원을 확인해 주세요.':'';
+ }catch(err){
+   if(openLink)notify(err.message);
+   const status=$('#attendance-sync');
+   if(status)status.textContent='출석 동기화 대기 · 연결되면 다시 시도해요.';
+ }finally{attendanceBusy=false}
+}
+window.setInterval?.(()=>syncAttendance(),5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncAttendance()});
 const split=txt=>String(txt||'').split(/[,\n，]/);
 document.addEventListener('submit',ev=>{
  const f=ev.target;if(!f.dataset.form)return;ev.preventDefault();

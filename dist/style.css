@@ -101,3 +101,15 @@ body.presenting #app{max-width:none;margin:0;padding:clamp(18px,3vw,50px);outlin
 @media(max-width:640px){.lineup-card h4{align-content:center}.lineup-card .fixture-edit{padding:5px;font-size:.78rem;white-space:normal}}
 
 .display-future>ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:12px}.display-future .display-match{background:white;border:1px solid var(--line);border-radius:13px;padding:16px}
+
+.fixtures .lineup-grid{padding:16px;gap:16px}
+.fixtures .lineup-card{display:flex;flex-direction:column}
+.fixtures .lineup-card h4{padding:11px 16px}
+.fixtures .lineup-pair{padding:17px 14px;gap:12px;flex:1}
+.fixtures .fixture-actions{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--line)}
+.fixture-state{font-size:.9rem;line-height:1.5;color:var(--muted)}
+.fixture-state.ready{color:#17654e;font-weight:700}
+.checkin-page{max-width:480px;margin:8vh auto;padding:16px}
+.checkin-page .panel{padding:26px}.checkin-page h1{margin:8px 0 22px}
+.checkin-page #feedback{margin-top:16px}.checkin-page #meeting{margin-top:12px}
+.attendance-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}

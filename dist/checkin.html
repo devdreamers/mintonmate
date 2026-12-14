@@ -1,0 +1,5 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>모임 출석 · 민턴번개</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"></head>
+<body><main class="checkin-page"><section class="panel"><img src="/icon.svg" width="42" height="42" alt="민턴번개"><p id="meeting"></p><h1>출석 체크</h1>
+<form id="checkin-form" hidden><label class="field"><span>이름 또는 닉네임</span><input name="name" required maxlength="20" autocomplete="nickname" placeholder="모임에서 사용하는 이름"></label>
+<label class="field"><span>급수</span><select name="grade"><option>미지정</option><option>초심</option><option>D</option><option>C</option><option>B</option><option>A</option><option>S</option></select></label>
+<button class="btn primary wide" type="submit">출석하기</button></form><p id="feedback" role="status">모임 정보를 불러오는 중이에요.</p></section></main><script type="module" src="/checkin.mjs"></script></body></html>

@@ -23,9 +23,9 @@ export function matchList(s,selected=''){
     if(player && !m.teams.flat().includes(player.id)) return '';
     const available=ready.has(m.id);
     const sides=m.teams.map((team,j)=>`<div class="lineup-side"><small>${j?'B팀':'A팀'}</small><strong>${teamLabel(s,team)}</strong></div>`);
-    return `<article class="lineup-card"><h4>대기 ${i+1}<button class="small-btn" data-action="revise" data-id="${e(m.id)}">대진 수정</button></h4>
+    return `<article class="lineup-card"><h4><span>대기 ${i+1}</span><button class="small-btn" data-action="revise" data-id="${e(m.id)}">대진 수정</button></h4>
       <div class="lineup-pair">${sides[0]}<i>VS</i>${sides[1]}</div>
-      <div class="court-actions"><span>${available?(court?'배정 가능':'코트 대기'):'선수 대기'}</span>
+      <div class="fixture-actions"><span class="fixture-state ${available && court?'ready':''}">${available?(court?'배정 가능':'코트 대기'):'선수 대기'}</span>
       <button class="small-btn" data-action="start-fixture" data-id="${e(m.id)}" ${available && court?'':'disabled'}>경기 시작</button></div></article>`;
   }).join('');
   return `<section class="panel fixtures">${controls}<div class="lineup-grid">${rows||'<p>이 참가자의 예정 경기가 없어요.</p>'}</div></section>`;

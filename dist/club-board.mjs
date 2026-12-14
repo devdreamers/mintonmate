@@ -26,7 +26,7 @@ export function participantGrid(s, filters) {
     const detail=status==='playing'?courts.get(p.id)+' 경기 중':status==='rest'?'휴식 중':'대기 '+positions.get(p.id)+'번';
     return `<button type="button" class="member-tile ${status}" data-action="player" data-id="${e(p.id)}">
       <strong>${e(p.name)}</strong><span class="member-grade">${e(gradeLabel(p.grade))}</span>
-      <span class="member-state">${e(detail)}</span><small>${games.get(p.id)||0}게임</small></button>`;
+      <span class="member-state">${e(detail)}</span><small>${p.checkinId?'출석 · ':''}${games.get(p.id)||0}게임</small></button>`;
   }).join('');
   return `<div class="member-filters"><div role="group" aria-label="참가 상태">${chips}</div>
     <label><span class="sr">급수 필터</span><select id="board-grade">${options(gradeOptions,filters.grade)}</select></label>
