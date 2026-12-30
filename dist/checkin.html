@@ -1,5 +1,49 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>모임 출석 · 민턴번개</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"></head>
-<body><main class="checkin-page"><section class="panel"><img src="/icon.svg" width="42" height="42" alt="민턴번개"><p id="meeting"></p><h1>출석 체크</h1>
-<form id="checkin-form" hidden><label class="field"><span>이름 또는 닉네임</span><input name="name" required maxlength="20" autocomplete="nickname" placeholder="모임에서 사용하는 이름"></label>
-<label class="field"><span>급수</span><select name="grade"><option>미지정</option><option>초심</option><option>D</option><option>C</option><option>B</option><option>A</option><option>S</option></select></label>
-<button class="btn primary wide" type="submit">현장 도착 · 출석하기</button></form><p id="feedback" role="status">모임 정보를 불러오는 중이에요.</p></section></main><script type="module" src="/checkin.mjs"></script></body></html>
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#5945d8">
+  <title>모임 출석 · 민턴번개</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="manifest">
+</head>
+<body>
+  <main class="checkin-page">
+    <section class="panel">
+      <img src="/icon.svg" width="42" height="42" alt="민턴번개">
+      <p id="meeting"></p>
+      <h1 id="title">출석 체크</h1>
+      <form id="checkin-form" hidden>
+        <label class="field"><span>이름 또는 닉네임</span>
+          <input name="name" required maxlength="20" autocomplete="nickname" placeholder="모임에서 사용하는 이름">
+        </label>
+        <label class="field"><span>급수</span>
+          <select name="grade"><option>미지정</option><option>초심</option><option>D</option><option>C</option><option>B</option><option>A</option><option>S</option></select>
+        </label>
+        <button class="btn primary wide" type="submit">현장 도착 · 출석하기</button>
+      </form>
+      <div id="my-turn" hidden>
+        <div class="turn-status" role="status">
+          <strong id="court-status"></strong>
+          <p id="court-hint"></p>
+        </div>
+        <button type="button" class="btn primary wide" id="push-toggle" hidden>휴대폰 알림 켜기</button>
+        <p id="push-help" class="help"></p>
+        <button type="button" id="switch-name" class="text-button">다른 이름으로 출석</button>
+      </div>
+      <p id="ios-help" class="help" hidden>아이폰에서 잠금 화면 알림을 받으려면 Safari 공유 메뉴에서 ‘홈 화면에 추가’를 선택한 뒤, 홈 화면에서 민턴번개를 열어 출석하고 알림을 켜 주세요.</p>
+      <p id="feedback" role="status">모임 정보를 불러오는 중이에요.</p>
+    </section>
+  </main>
+  <dialog id="call" aria-labelledby="call-title" aria-describedby="call-court">
+    <h2 id="call-title"></h2>
+    <strong id="call-court"></strong>
+    <p>배정된 코트로 이동해 주세요.</p>
+    <form method="dialog"><button class="btn primary wide">확인</button></form>
+  </dialog>
+  <script type="module" src="/checkin.mjs"></script>
+</body>
+</html>

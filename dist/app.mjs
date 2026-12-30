@@ -1,4 +1,4 @@
-import {fetchAttendance,applyAttendance} from './attendance.mjs';
+import {fetchAttendance,applyAttendance,courtAssignments} from './attendance.mjs';
 import {participantGrid, dateChoices} from './club-board.mjs';
 import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
@@ -61,8 +61,11 @@ function change(fn,message,close=true){
     if(storageOK && localStorage.getItem(key)!==raw){refreshExternal();notify('다른 탭의 변경을 반영했어요. 다시 시도해 주세요.');return}
     const next=structuredClone(db), s=next.sessions.find(x=>x.id===next.active);
     const result=fn(s,next);
+    const courtsChanged=s.checkinToken && JSON.stringify(courtAssignments(s))!==JSON.stringify(courtAssignments(current()));
+    if(courtsChanged)s.courtRevision=Math.max(Date.now(),(s.courtRevision||0)+1);
     if(storageOK){const serialized=JSON.stringify(next);localStorage.setItem(key,serialized);raw=serialized;}
     db=next;if(close && $('#modal').open)$('#modal').close();render();
+    if(courtsChanged)syncAttendance(false,true);
     if(message)notify(typeof message==='function'?message(result):message);
   }catch(err){const x=$('#form-error');if($('#modal').open && x)x.textContent=err.message;else notify(err.message)}
 }
@@ -316,14 +319,18 @@ function showAttendanceLink(token){
        '<p class="help">참가자가 현장에 도착해 출석하면 대기 명단에 들어와요. 도착 예정으로 등록한 분은 같은 이름으로 출석해 주세요.</p>'+
        action('copy-attendance','출석 링크 복사','btn primary wide'));
 }
-let attendanceBusy=false;
-async function syncAttendance(openLink=false){
+let attendanceBusy=false, courtSyncPending=false;
+async function syncAttendance(openLink=false,publish=false){
  const s=current();
  if(openLink && s.checkinToken){
    showAttendanceLink(s.checkinToken);
    return;
  }
- if(attendanceBusy || (!openLink && (!s.checkinToken || document.hidden || $('#modal').open)))return;
+ if(attendanceBusy){
+   if(publish)courtSyncPending=true;
+   return;
+ }
+ if(!openLink && (!s.checkinToken || (!publish && (document.hidden || $('#modal').open))))return;
  attendanceBusy=true;
  try{
    const data=await fetchAttendance(s);
@@ -341,7 +348,13 @@ async function syncAttendance(openLink=false){
    if(openLink)notify(err.message);
    const status=$('#attendance-sync');
    if(status)status.textContent='출석 동기화 대기 · 연결되면 다시 시도해요.';
- }finally{attendanceBusy=false}
+ }finally{
+   attendanceBusy=false;
+   if(courtSyncPending){
+     courtSyncPending=false;
+     syncAttendance(false,true);
+   }
+ }
 }
 window.setInterval?.(()=>syncAttendance(),5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncAttendance()});

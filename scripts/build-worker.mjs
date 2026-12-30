@@ -1,5 +1,5 @@
 import {readdir,readFile,writeFile,mkdir} from 'node:fs/promises';
-const types={html:'text/html',css:'text/css',mjs:'text/javascript',svg:'image/svg+xml',png:'image/png'};
+const types={html:'text/html',css:'text/css',mjs:'text/javascript',js:'text/javascript',svg:'image/svg+xml',png:'image/png'};
 const assets={};
 for(const entry of await readdir('dist',{withFileTypes:true})){
   const type=types[entry.name.split('.').at(-1)];
@@ -13,5 +13,5 @@ function asset(name){
   const [type,data]=assets[name];
   return new Response(Uint8Array.from(atob(data),c=>c.charCodeAt(0)),{headers:{...headers,'Content-Type':type+'; charset=utf-8'}});
 }
-export default {fetch(request,env){return handle(request,env,asset)}};
+export default {fetch(request,env,ctx){return handle(request,env,asset,ctx)}};
 `);

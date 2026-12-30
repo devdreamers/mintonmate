@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {handle} from '../worker/attendance.mjs';
-import {applyAttendance} from '../dist/attendance.mjs';
-import {session,addPlayers} from '../dist/model.mjs';
+import {applyAttendance,courtAssignments} from '../dist/attendance.mjs';
+import {session,addPlayers,assign,live,finish,saveFixture} from '../dist/model.mjs';
 
-test('two participant devices check in anonymously and only the host imports the roster',async()=>{
+function setup(){
   const sql=new DatabaseSync(':memory:');
-  for(const file of ['0000_attendance.sql','0001_checkin_time.sql'])
+  for(const file of ['0000_attendance.sql','0001_checkin_time.sql','0002_court_notifications.sql'])
     sql.exec(readFileSync(new URL('../drizzle/'+file,import.meta.url),'utf8'));
   const DB={prepare(query){
     const stmt=sql.prepare(query);
@@ -19,6 +19,11 @@ test('two participant devices check in anonymously and only the host imports the
   const req=(path,body,host=false)=>handle(new Request(origin+path,{method:body?'POST':'GET',
     headers:{Origin:origin,'Content-Type':'application/json',...(host?{'oai-authenticated-user-email':email}:{})},
     body:body && JSON.stringify(body)}),{DB,BOARD_OWNER_EMAIL:email},name=>new Response(name));
+  return {sql,req};
+}
+
+test('two participant devices check in anonymously and only the host imports the roster',async()=>{
+  const {sql,req}=setup();
   const s=session('친목 모임',2,'2026-12-14');s.capacity=2;
   addPlayers(s,['은미'],'C',{expected:true});
   const admin='/api/attendance/'+s.id;
@@ -40,4 +45,69 @@ test('two participant devices check in anonymously and only the host imports the
   }
   assert.equal((await req('/')).status,302);
   sql.close();
+});
+
+test('only confirmed court assignments reach the right device, once per match',async t=>{
+  const {sql,req}=setup();
+  t.after(()=>sql.close());
+  const sent=[];
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    sent.push({url,options});
+    return new Response(null,{status:201});
+  });
+  const s=session('정모',1,'2026-12-30');
+  const admin='/api/attendance/'+s.id;
+  const snapshot=revision=>({title:s.name,date:s.date,capacity:0,roster:s.players.map(p=>p.name),
+    processed:s.players.map(p=>p.checkinId),revision,assignments:courtAssignments(s)});
+  const {token}=await (await req(admin,snapshot(0),true)).json();
+  const link='/api/join/'+token, turn='/api/turn/'+token;
+  const phones=Array.from({length:5},()=>crypto.randomUUID());
+  for(const [i,device] of phones.entries()){
+    assert.equal((await req(link,{device,name:'선수'+i,grade:'B'})).status,200);
+  }
+  applyAttendance(s,await (await req(admin,snapshot(0),true)).json());
+  const [device]=phones;
+  const boot=await (await req(turn,{device,setup:true})).json();
+  assert.equal(boot.name,'선수0');
+  assert.equal(boot.turn,null);
+  assert.equal(Buffer.from(boot.publicKey,'base64url').length,65);
+  assert.equal((await req(turn,{device:crypto.randomUUID()})).status,404);
+  assert.equal((await req(turn,{device,endpoint:'https://example.com/' })).status,400);
+  assert.equal((await req(turn,{device,endpoint:'https://fcm.googleapis.com.example.com/abc'})).status,400);
+  const endpoints=phones.map(id=>'https://fcm.googleapis.com/fcm/send/'+id);
+  for(const [i,id] of phones.entries()){
+    assert.equal((await req(turn,{device:id,endpoint:endpoints[i]})).status,200);
+  }
+  const planned=s.players.map(p=>p.id);
+  saveFixture(s,[planned.slice(0,2),planned.slice(2,4)]);
+  await req(admin,snapshot(1),true);
+  assert.equal(sent.length,0);
+  assign(s);
+  const active=snapshot(2);
+  assert.equal((await req(admin,active)).status,403);
+  await Promise.all([req(admin,active,true),req(admin,active,true)]);
+  const [game]=live(s);
+  const expected={match:game.id,court:game.courtName};
+  assert.equal(sent.length,4);
+  for(const [i,id] of phones.entries()){
+    const playing=game.teams.flat().includes(s.players[i].id);
+    const data=await (await req(turn,{device:id})).json();
+    assert.deepEqual(data.turn,playing?expected:null);
+    assert.deepEqual(await (await req(turn,{subscription:endpoints[i]})).json(),{turn:data.turn});
+    assert.equal(sent.filter(x=>x.url===endpoints[i]).length,playing?1:0);
+  }
+  assert.match(sent[0].options.headers.Authorization,/^vapid t=.+, k=/);
+  assert.equal(sent[0].options.body,undefined);
+  finish(s,game.id);
+  await req(admin,snapshot(3),true);
+  await req(admin,active,true);
+  assert.equal((await (await req(turn,{device})).json()).turn,null);
+  assert.equal(sent.length,4);
+  for(const id of phones)await req(turn,{device:id,endpoint:null});
+  assign(s);
+  await req(admin,snapshot(4),true);
+  assert.equal(sent.length,4);
+  assert.equal((await req(turn,{subscription:endpoints[0]})).status,404);
+  const manifest=await (await req('/api/manifest/'+token)).json();
+  assert.equal(manifest.start_url,'/checkin/'+token);
 });

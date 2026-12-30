@@ -1,9 +1,24 @@
-import {addPlayers,arrive,players} from './model.mjs';
+import {addPlayers,arrive,players,live,ids} from './model.mjs';
+
+export function courtAssignments(s){
+  const checkins=new Map(s.players.map(p=>[p.id,p.checkinId]));
+  const assignments={};
+  for(const game of live(s)){
+    for(const id of ids(game)){
+      const checkin=checkins.get(id);
+      if(Number.isSafeInteger(checkin)){
+        assignments[checkin]={match:game.id,court:game.courtName,start:game.start};
+      }
+    }
+  }
+  return assignments;
+}
 
 export async function fetchAttendance(s){
   const response=await fetch('/api/attendance/'+s.id,{
     method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({title:s.name,date:s.date,capacity:s.capacity||0,
+      revision:s.courtRevision||0,assignments:courtAssignments(s),
       roster:players(s).map(p=>p.name),processed:s.players.map(p=>p.checkinId).filter(Number.isSafeInteger)})
   });
   if(!response.ok)throw Error('출석 명단을 불러오지 못했어요. 운영자 계정과 연결 상태를 확인해 주세요.');

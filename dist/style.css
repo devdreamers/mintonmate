@@ -152,3 +152,17 @@ form[data-form="manual"] button[type="submit"]{
   min-height:44px;
   margin:0;
 }
+
+.checkin-page [hidden]{display:none}
+.checkin-page :is(h1,p,strong),#call :is(h2,strong){overflow-wrap:anywhere;word-break:keep-all}
+.checkin-page #feedback:empty{margin:0}
+.checkin-page #meeting,.checkin-page .help{color:var(--muted);font-size:.94rem;line-height:1.6}
+.checkin-page .help{margin-top:12px}
+.checkin-page .turn-status{margin-bottom:18px;padding:20px 16px;border-radius:13px;background:#f3f1fc;color:#51418f}
+.turn-status strong{display:block;font-size:1.25rem;margin-bottom:6px}
+.turn-status.assigned{background:#e5f5ed;color:#185e4e}
+.turn-status.assigned strong{font-size:1.75rem}
+.checkin-page #switch-name{margin-top:8px;padding-left:0;text-decoration:underline;text-underline-offset:3px}
+#call{padding:26px;text-align:center}
+#call strong{display:block;font-size:2.25rem;color:#5742c6;line-height:1.25;margin:18px 0 8px}
+#call p{margin:0 0 22px}
