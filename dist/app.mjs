@@ -4,7 +4,7 @@ import {modes} from './matching.mjs';
 import {modePicker, matchReport, encounterDiagram, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
 import {recordSections, playerTable, timeline} from './records.mjs';
 import {openReport} from './report.mjs';
-import {grades, gradeLabel, players, recordPlayers, correctResult, setResultVoided, eligiblePlayers, arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finishAndQueue, today, example} from './model.mjs';
+import {grades, gradeLabel, players, recordPlayers, correctResult, setResultVoided, eligiblePlayers, arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finish, today, example} from './model.mjs';
 const $ = q => document.querySelector(q);
 const key = 'minton-lightning.v1';
 const paths={
@@ -139,9 +139,10 @@ function courtCard(s,c,index){
  const m=live(s).find(x=>x.court===c.id);
  const team=(members,idx)=>`<div class="team"><div class="team-tag">TEAM ${idx?'B':'A'}</div>${members.map(id=>{const p=person(s,id);return `<span class="court-player"><b>${e(p.name)}</b><small>${p.grade==='미지정'?'–':e(p.grade)}</small></span>`}).join('')}</div>`;
  const rotating=s.mode==='rotation';
- const canFill=!m && (rotating?fixtures(s).length>0 && waiting(s).length>=4:readyFixtures(s).length>0);
+ const canFill=!m && readyFixtures(s).length>0;
+ const availability=rotating && !canFill?(fixtures(s).length?'선수 대기 중':'예정 대진 없음'):'복식 2 대 2';
  const tint=index%2?'teal':'indigo';
- return `<article class="court-card ${tint}"><div class="card-top"><h3><span class="court-color"></span>${e(c.name)}</h3><span class="status ${m?'active':''}">${m?'경기 중':'배정 대기'}</span></div><div class="playing-area ${m?'':'vacant'}"><div class="court-lines"><i></i><i></i></div>${m?team(m.teams[0],0)+'<span class="versus">VS</span>'+team(m.teams[1],1):'<div class="vacant-label">'+icon('court',27)+'<b>빈 코트</b></div>'}</div><div class="court-actions">${m?`<span>${icon('clock',14)} ${clock(m.start)} 시작</span><div>${action('finish','경기 종료','small-btn','',m.id)}${action('match-menu','<span class="sr">경기 옵션</span>','icon-btn','more',m.id)}</div>`:`<span>복식 2 대 2</span><button class="small-btn" data-action="fill-court" data-id="${e(c.id)}" ${canFill?'':'disabled'}>${rotating?'대기순 배정':'이 코트 배정'}</button>`}</div></article>`
+ return `<article class="court-card ${tint}"><div class="card-top"><h3><span class="court-color"></span>${e(c.name)}</h3><span class="status ${m?'active':''}">${m?'경기 중':'배정 대기'}</span></div><div class="playing-area ${m?'':'vacant'}"><div class="court-lines"><i></i><i></i></div>${m?team(m.teams[0],0)+'<span class="versus">VS</span>'+team(m.teams[1],1):'<div class="vacant-label">'+icon('court',27)+'<b>빈 코트</b></div>'}</div><div class="court-actions">${m?`<span>${icon('clock',14)} ${clock(m.start)} 시작</span><div>${action('finish','경기 종료','small-btn','',m.id)}${action('match-menu','<span class="sr">경기 옵션</span>','icon-btn','more',m.id)}</div>`:`<span>${availability}</span><button class="small-btn" data-action="fill-court" data-id="${e(c.id)}" ${canFill?'':'disabled'}>${rotating?'대기순 배정':'이 코트 배정'}</button>`}</div></article>`
 }
 
 function subHead(s,title,button){return `<div class="subhead"><div><p>${e(s.name)} · ${s.demo?'예시 모임':dateLabel(s.date)}</p><h1>${title}</h1></div>${button||''}</div>`}
@@ -360,7 +361,10 @@ document.addEventListener('click',ev=>{
   const m=live(s).find(m=>m.id===id);if(!m)return;
   modal('경기를 종료할까요?',`<p class="modal-copy"><b>${e(m.courtName)}</b> 경기를 기록하고 네 명을 대기 명단으로 돌려보내요.</p><div class="recap">${m.teams.map(t=>t.map(i=>e(person(s,i).name)).join(' · ')).join(' <em>VS</em> ')}</div>${action('end','경기 종료','btn primary wide','done',id)}`);break;
  }
- case 'end':change(s=>finishAndQueue(s,id),n=>n?'경기를 기록하고 순환 대진을 리스트에 추가했어요.':'경기를 기록했어요. 다음 대진을 배정할 수 있어요.');break;
+ case 'end':change(s=>finish(s,id),()=>{
+   const remaining=fixtures(current()).length;
+   return remaining?'경기를 기록했어요. 예정 대진 '+remaining+'경기 남았어요.':'경기를 기록했어요. 남은 예정 대진이 없어요.';
+ });break;
  case 'match-menu':modal('대진 배정 취소',`<p class="modal-copy">시작하지 않은 대진을 취소하면 네 명이 원래 대기 순서로 돌아가요. 경기 수에는 포함되지 않아요.</p>${action('cancel-match','배정 취소','btn wide','',id)}`);break;
  case 'cancel-match':change(s=>{s.matches=s.matches.filter(m=>!(m.id===id && m.status==='live'))},'배정을 취소했어요.');break;
  case 'player':playerDialog(id);break;
