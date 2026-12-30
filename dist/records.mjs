@@ -122,6 +122,38 @@ export function reportText(r){
   ].join('\n');
 }
 
+// Keep the whole preview in the same type scale, independent of the PNG's width.
+export function reportPreview(r){
+  return `<div class="report-sheet">
+    <div class="report-intro">
+      <div class="report-banner">
+        <div>민턴번개 · ${e(r.title)}</div>
+        <strong>${e(r.name)}</strong>
+        <div>${e([r.date,r.period].filter(Boolean).join('  '))}</div>
+      </div>
+      <dl class="report-metrics">${r.metrics.map(([label,value,unit])=>
+        `<div><dt>${e(label)}</dt><dd>${e(value)}${e(unit)}</dd></div>`).join('')}</dl>
+      <section class="report-pairs">
+        <h3>함께 뛴 조합 <span>${r.pairs} / ${r.possible}쌍</span></h3>
+        <progress aria-label="함께 뛴 조합" value="${r.pairs}" max="${r.possible||1}"></progress>
+        <div>${e(r.meeting)}</div>
+      </section>
+      <section class="report-roster">
+        <h3>참가자별 경기 수</h3>
+        <ul>${r.groups.map(g=>`<li>
+          <span>${g.games}경기</span>
+          <span>${g.names.map(e).join(' · ')}</span>
+          <span>${g.names.length}명</span>
+        </li>`).join('')}</ul>
+      </section>
+    </div>
+    <section class="report-log">
+      <h3>시간순 경기 기록 <span>${r.matches.length}경기</span></h3>
+      ${gameList(r.matches)}
+    </section>
+  </div>`;
+}
+
 export function playerTable(s,order,games){
   const rows=playerStats(s,order,games), possible=rows.length-1;
   if(!rows.length)return '<p class="empty">도착한 참가자가 여기에 표시돼요.</p>';

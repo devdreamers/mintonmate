@@ -1,7 +1,7 @@
-import {gameList, sessionReport, reportSummaryText, reportText} from './records.mjs';
+import {reportPreview, sessionReport, reportText} from './records.mjs';
 
 const font=(size,weight)=>weight+' '+size+'px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
-const rosterSize=15, matchupSize=16;
+const bodySize=15, headingSize=17;
 
 function wrapLines(words,separator,fits,keepNames=false){
   const lines=[];
@@ -26,10 +26,9 @@ function wrapLines(words,separator,fits,keepNames=false){
 
 function layoutGames(ctx,matches){
   return matches.map(m=>{
-    ctx.font=font(15,400);
+    ctx.font=font(bodySize,400);
     const stacked=ctx.measureText(m.startLabel).width>50 || ctx.measureText(m.court).width>50;
     const teamWidth=stacked?176:122;
-    ctx.font=font(matchupSize,400);
     const fits=t=>ctx.measureText(t).width<=teamWidth;
     const sides=m.teams.map(team=>fits(team.join('·')) ? [team.join('·')]
       : team.flatMap(name=>wrapLines([name],'',fits)));
@@ -38,13 +37,13 @@ function layoutGames(ctx,matches){
   });
 }
 
-// Save and share one PNG. Its summary is also used above the responsive preview log.
+// The saved and shared PNG uses the same hierarchy as the live preview.
 export function drawReport(canvas,r,art){
   const ctx=canvas.getContext('2d');
   const ink='#23223c', muted='#67677f', purple='#5641c7';
   ctx.font=font(26,600);
   const title=wrapLines(r.name.split(' '),' ',t=>ctx.measureText(t).width<=279);
-  ctx.font=font(rosterSize,400);
+  ctx.font=font(bodySize,400);
   const rows=r.groups.map(g=>({
     ...g,lines:wrapLines(g.names,' · ',t=>ctx.measureText(t).width<=259,true)
   }));
@@ -86,46 +85,46 @@ export function drawReport(canvas,r,art){
   text('민턴번개',22,25,14,600,'#ffda74');
   text('·  '+r.title,87,25,14,500,'#f1edff');
   title.forEach((line,i)=>text(line,21,62+i*34,26,600,'#fff'));
-  text([r.date,r.period].filter(Boolean).join('   '),22,header-24,15,400,'#f5f3ff','left',278);
+  text([r.date,r.period].filter(Boolean).join('   '),22,header-24,bodySize,400,'#f5f3ff','left',278);
   r.metrics.forEach(([label,value,unit],i)=>{
     const x=60+i*104;
     if(i)rect(x-52,header+24,1,48,'#e5e4ef');
-    text(label,x,header+30,15,400,muted,'center');
+    text(label,x,header+30,bodySize,400,muted,'center');
     text(value+unit,x,header+61,22,500,ink,'center',92);
   });
   let y=header+94;
   rect(18,y,396,100,'#f2f0ff',14);
-  text('함께 뛴 조합',34,y+25,17,600,ink);
-  text(r.pairs+' / '+r.possible+'쌍',398,y+25,17,500,purple,'right',225);
+  text('함께 뛴 조합',34,y+25,headingSize,600,ink);
+  text(r.pairs+' / '+r.possible+'쌍',398,y+25,bodySize,400,purple,'right',225);
   rect(34,y+46,364,8,'#dfdaf8',4);
   if(r.possible)rect(34,y+46,364*r.pairs/r.possible,8,purple,4);
-  text(r.meeting,34,y+76,15,400,'#514c75','left',364);
+  text(r.meeting,34,y+76,bodySize,400,'#514c75','left',364);
   y+=132;
-  text('참가자별 경기 수',22,y,18,600,ink);
+  text('참가자별 경기 수',22,y,headingSize,600,ink);
   y+=20;
   for(const g of rows){
     rect(22,y,388,1,'#ebeaf2');
     const cy=y+26;
     rect(22,cy-15,64,30,'#f1effc',8);
-    text(g.games+'경기',54,cy,15,500,purple,'center',57);
-    text(g.names.length+'명',410,cy,14,400,muted,'right',42);
+    text(g.games+'경기',54,cy,bodySize,400,purple,'center',57);
+    text(g.names.length+'명',410,cy,bodySize,400,muted,'right',42);
     // A long nickname gets its own line, fitted without splitting or masking it.
-    g.lines.forEach((line,i)=>text(line,99,cy+i*25,rosterSize,400,ink,'left',259));
+    g.lines.forEach((line,i)=>text(line,99,cy+i*25,bodySize,400,ink,'left',259));
     y+=26+g.lines.length*25;
   }
-  text('시간순 경기 기록',22,logTop+22,18,600,ink);
-  text(games.length+'경기',410,logTop+22,15,400,purple,'right');
+  text('시간순 경기 기록',22,logTop+22,headingSize,600,ink);
+  text(games.length+'경기',410,logTop+22,bodySize,400,purple,'right');
   y=logTop+44;
   for(const g of games){
     rect(22,y,388,1,'#ebeaf2');
     const metaY=y+(g.stacked?19:g.height/2);
-    text(g.startLabel,22,metaY,15,400,muted,'left',g.stacked?130:50);
-    text(g.court,g.stacked?162:80,metaY,15,400,ink,'left',g.stacked?248:50);
+    text(g.startLabel,22,metaY,bodySize,400,muted,'left',g.stacked?130:50);
+    text(g.court,g.stacked?162:80,metaY,bodySize,400,ink,'left',g.stacked?248:50);
     const center=g.stacked?216:270, cy=y+(g.height+(g.stacked?23:0))/2;
-    text('vs',center,cy,14,400,muted,'center');
+    text('vs',center,cy,bodySize,400,muted,'center');
     g.sides.forEach((names,i)=>{
       const x=center+(i?1:-1)*(g.teamWidth/2+18);
-      names.forEach((name,j)=>text(name,x,cy+(j-(names.length-1)/2)*23,matchupSize,400,ink,'center',g.teamWidth));
+      names.forEach((name,j)=>text(name,x,cy+(j-(names.length-1)/2)*23,bodySize,400,ink,'center',g.teamWidth));
     });
     y+=g.height;
   }
@@ -137,9 +136,9 @@ async function makeImage(r){
   art.src='shuttle-flight.png';
   try{await art.decode()}catch{ /* The card also works without the illustration. */ }
   const canvas=document.createElement('canvas');
-  const logPosition=drawReport(canvas,r,art.naturalWidth?art:null);
+  drawReport(canvas,r,art.naturalWidth?art:null);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
-    if(blob)resolve({blob,logPosition});
+    if(blob)resolve(blob);
     else reject(Error('이미지를 만들 수 없어요.'));
   },'image/png'));
 }
@@ -155,7 +154,7 @@ export async function openReport(s,modal,icon){
     '<div class="report-body">'+
       '<div class="report-note"><span>'+(playing?'진행 중인 '+playing+'경기 제외':'등록한 이름으로 공유돼요.')+'</span>'+
         '<button type="button" id="report-jump" hidden>경기 기록 ↓</button></div>'+
-      '<div class="report-preview" role="region" aria-label="리포트 미리보기" tabindex="0"><p>이미지를 만드는 중이에요.</p></div>'+
+      '<div class="report-preview" role="region" aria-label="리포트 미리보기" tabindex="0">'+reportPreview(r)+'</div>'+
       '<div class="report-actions">'+
         '<button class="btn" type="button" id="report-copy">'+icon('copy',17)+'문구 복사</button>'+
         '<a class="btn primary" id="report-save" hidden>'+icon('download',17)+'이미지 저장</a>'+
@@ -169,7 +168,22 @@ export async function openReport(s,modal,icon){
   const jump=dialog.querySelector('#report-jump');
   const save=dialog.querySelector('#report-save');
   const share=dialog.querySelector('#report-share');
+  const intro=preview.querySelector('.report-intro');
+  const log=preview.querySelector('.report-log');
+  const logOffset=()=>intro.offsetHeight;
+  const nearLog=()=>preview.scrollTop>0 && preview.scrollTop>=Math.min(logOffset(),preview.scrollHeight-preview.clientHeight)-3;
+  const updateJump=()=>{
+    jump.hidden=preview.scrollHeight<=preview.clientHeight;
+    jump.textContent=nearLog()?'요약 보기 ↑':'경기 기록 ↓';
+  };
+  jump.onclick=()=>{preview.scrollTop=nearLog()?0:logOffset()};
+  preview.onscroll=updateJump;
+  const observer=new ResizeObserver(updateJump);
+  for(const node of [preview,intro,log])observer.observe(node);
+  dialog.addEventListener('close',()=>observer.disconnect(),{once:true});
   const showText=()=>{
+    observer.disconnect();
+    preview.onscroll=null;
     jump.hidden=true;
     const area=document.createElement('textarea');
     area.readOnly=true;
@@ -190,39 +204,10 @@ export async function openReport(s,modal,icon){
     }
   };
   try{
-    const {blob,logPosition}=await makeImage(r);
+    const blob=await makeImage(r);
     if(!preview.isConnected || !dialog.open)return;
     const url=URL.createObjectURL(blob);
     dialog.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
-    const img=new Image();
-    img.alt=reportSummaryText(r);
-    img.src=url;
-    await img.decode();
-    if(!preview.isConnected || !dialog.open)return;
-    if(!preview.querySelector('textarea')){
-      // Keep player names at reading size even when a long PNG would scale down.
-      const intro=document.createElement('div');
-      intro.className='report-intro';
-      intro.style.aspectRatio=img.naturalWidth+' / '+(img.naturalHeight*logPosition);
-      intro.append(img);
-      const log=document.createElement('section');
-      log.className='report-log';
-      log.innerHTML='<h3>시간순 경기 기록 <span>'+r.matches.length+'경기</span></h3>'+gameList(r.matches);
-      preview.replaceChildren(intro,log);
-      const logOffset=()=>intro.offsetHeight;
-      const nearLog=()=>preview.scrollTop>0 && preview.scrollTop>=Math.min(logOffset(),preview.scrollHeight-preview.clientHeight)-3;
-      const updateJump=()=>{
-        jump.hidden=!img.isConnected || preview.scrollHeight<=preview.clientHeight;
-        jump.textContent=nearLog()?'요약 보기 ↑':'경기 기록 ↓';
-      };
-      jump.onclick=()=>{preview.scrollTop=nearLog()?0:logOffset()};
-      preview.onscroll=updateJump;
-      const observer=new ResizeObserver(updateJump);
-      observer.observe(preview);
-      observer.observe(intro);
-      observer.observe(log);
-      dialog.addEventListener('close',()=>observer.disconnect(),{once:true});
-    }
     save.download=s.date+'_'+s.name.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_')+'_'+r.title+'.png';
     save.href=url;
     save.hidden=false;
@@ -237,7 +222,6 @@ export async function openReport(s,modal,icon){
     };
   }catch{
     if(!save.hidden)return;
-    showText();
     status.textContent='이미지를 만들지 못했어요. 문구를 복사해 주세요.';
   }
 }

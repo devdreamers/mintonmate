@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {session, addPlayers, arrive, correctResult, setResultVoided, counts, today} from '../dist/model.mjs';
 import {contactOverview} from '../dist/encounters-ui.mjs';
-import {playerStats, playerTable, sessionSummary, orderedGames, timeline, recordSections, sessionReport, reportText, gameList} from '../dist/records.mjs';
+import {playerStats, playerTable, sessionSummary, orderedGames, timeline, recordSections, sessionReport, reportText, reportPreview, gameList} from '../dist/records.mjs';
 import {drawReport} from '../dist/report.mjs';
 
 function sample(){
@@ -132,6 +132,18 @@ test('report uses the last court finish, including midnight, and omits incomplet
   assert.equal(sessionReport(session('빈 모임',2,today())),null);
 });
 
+test('the preview renders both sections as live text, including escaped names and court labels',()=>{
+  const {s}=sample();
+  s.name='<모임>';
+  s.players[0].name='은미 & <게스트>';
+  s.matches[0].courtName='<강당>';
+  const html=reportPreview(sessionReport(s));
+  assert.match(html,/&lt;모임&gt;/);
+  assert.match(html,/&lt;강당&gt;/);
+  assert.match(html,/<h3>참가자별 경기 수<\/h3>.*은미 &amp; &lt;게스트&gt;.*<h3>시간순 경기 기록 .*은미 &amp; &lt;게스트&gt;/s);
+  assert.doesNotMatch(html,/<img|<button|<게스트>|<모임>|<강당>/);
+});
+
 test('a large PNG includes every name in full and grows vertically to fit the roster',()=>{
   const {s}=sample();
   s.name='수요일친목배드민턴번개모임'.repeat(2);
@@ -156,6 +168,11 @@ test('a large PNG includes every name in full and grows vertically to fit the ro
   assert.ok(!lines.some(d=>d.value.includes('미도착')));
   assert.deepEqual(drawn.filter(d=>d.value.startsWith('코트 ')).map(d=>d.value),['코트 1','코트 2']);
   const first=drawn.find(d=>d.value==='19:00');
+  const headings=drawn.filter(d=>['함께 뛴 조합','참가자별 경기 수','시간순 경기 기록'].includes(d.value));
+  assert.equal(headings.length,3);
+  assert.ok(headings.every(d=>d.font===headings[0].font));
+  assert.ok(lines.every(d=>d.font===first.font));
+  assert.ok(drawn.filter(d=>d.y>=first.y).every(d=>d.font===first.font));
   assert.ok(drawn.filter(d=>d.y>=first.y).every(d=>d.font.startsWith('400 ')));
   assert.deepEqual(drawn.filter(d=>d.y===first.y).sort((a,b)=>a.x-b.x).map(d=>d.value),
     ['19:00','코트 1','은미·민준','vs','서연·도윤']);
