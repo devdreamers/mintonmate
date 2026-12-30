@@ -2,7 +2,7 @@ export const modes = {
   social: '새 얼굴 우선',
   partner: '새 파트너 우선',
   queue: '대기 순서 우선',
-  rotation: '9명·2코트 순환 휴식'
+  rotation: '참가인원 순환방식'
 };
 export function modeOf(session) {
   return Object.hasOwn(modes, session.mode) ? session.mode : 'social';
