@@ -1,6 +1,7 @@
 import {gameList, sessionReport, reportSummaryText, reportText} from './records.mjs';
 
 const font=(size,weight)=>weight+' '+size+'px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
+const rosterSize=15, matchupSize=16;
 
 function wrapLines(words,separator,fits,keepNames=false){
   const lines=[];
@@ -28,7 +29,7 @@ function layoutGames(ctx,matches){
     ctx.font=font(15,400);
     const stacked=ctx.measureText(m.startLabel).width>50 || ctx.measureText(m.court).width>50;
     const teamWidth=stacked?176:122;
-    ctx.font=font(17,400);
+    ctx.font=font(matchupSize,400);
     const fits=t=>ctx.measureText(t).width<=teamWidth;
     const sides=m.teams.map(team=>fits(team.join('·')) ? [team.join('·')]
       : team.flatMap(name=>wrapLines([name],'',fits)));
@@ -43,7 +44,7 @@ export function drawReport(canvas,r,art){
   const ink='#23223c', muted='#67677f', purple='#5641c7';
   ctx.font=font(26,600);
   const title=wrapLines(r.name.split(' '),' ',t=>ctx.measureText(t).width<=279);
-  ctx.font=font(16,400);
+  ctx.font=font(rosterSize,400);
   const rows=r.groups.map(g=>({
     ...g,lines:wrapLines(g.names,' · ',t=>ctx.measureText(t).width<=259,true)
   }));
@@ -109,7 +110,7 @@ export function drawReport(canvas,r,art){
     text(g.games+'경기',54,cy,15,500,purple,'center',57);
     text(g.names.length+'명',410,cy,14,400,muted,'right',42);
     // A long nickname gets its own line, fitted without splitting or masking it.
-    g.lines.forEach((line,i)=>text(line,99,cy+i*25,16,400,ink,'left',259));
+    g.lines.forEach((line,i)=>text(line,99,cy+i*25,rosterSize,400,ink,'left',259));
     y+=26+g.lines.length*25;
   }
   text('시간순 경기 기록',22,logTop+22,18,600,ink);
@@ -124,7 +125,7 @@ export function drawReport(canvas,r,art){
     text('vs',center,cy,14,400,muted,'center');
     g.sides.forEach((names,i)=>{
       const x=center+(i?1:-1)*(g.teamWidth/2+18);
-      names.forEach((name,j)=>text(name,x,cy+(j-(names.length-1)/2)*23,17,400,ink,'center',g.teamWidth));
+      names.forEach((name,j)=>text(name,x,cy+(j-(names.length-1)/2)*23,matchupSize,400,ink,'center',g.teamWidth));
     });
     y+=g.height;
   }
