@@ -1,4 +1,4 @@
-import {counts,done,ids,recordPlayers,today} from './model.mjs';
+import {counts,done,ids,live,recordPlayers,today} from './model.mjs';
 import {encounterLog} from './matching.mjs';
 import {escapeHtml as e} from './encounters-ui.mjs';
 
@@ -16,20 +16,23 @@ export function sessionSummary(s,gameCounts=counts(s)){
   return {games:done(s).length,participants,average:Math.round(average*10)/10,min,max,gap:max-min};
 }
 
-function summaryPanel(summary,isToday,icon){
-  const {games,participants,average,min,max,gap}=summary;
-  const metrics=[
-    ['done','blue','총 경기',games,'경기'],
-    ['users','purple','참가자',participants,'명'],
-    ['chart','green','인당 평균',average,'경기'],
-    ['sliders','orange','최대 편차',gap,'경기']
+function summaryMetrics({games,participants,average,gap}){
+  return [
+    ['총 경기',games,'경기','done','blue'],
+    ['참가자',participants,'명','users','purple'],
+    ['인당 평균',average,'경기','chart','green'],
+    ['최대 편차',gap,'경기','sliders','orange']
   ];
+}
+
+function summaryPanel(summary,isToday,icon){
+  const {min,max}=summary;
   return `<section class="panel record-summary">
     <div class="record-head">
       <h2>${isToday?'오늘의 경기 요약':'모임 경기 요약'}</h2>
       <span>최소 ${min}경기 · 최대 ${max}경기</span>
     </div>
-    <dl>${metrics.map(([mark,color,label,value,unit])=>`
+    <dl>${summaryMetrics(summary).map(([label,value,unit,mark,color])=>`
       <div>
         <dt><span class="stat-ic ${color}">${icon(mark,21)}</span>${label}</dt>
         <dd>${value}<small>${unit}</small></dd>
@@ -55,6 +58,58 @@ export function playerStats(s,order='few',games=counts(s)){
     if(order==='name')return compareName(a,b);
     return (order==='many'?b.games-a.games:a.games-b.games)||compareName(a,b);
   });
+}
+
+// Group by games played, so the shared card never depends on the log's filters.
+export function sessionReport(s){
+  const matches=done(s);
+  if(!matches.length)return null;
+  const games=counts(s);
+  const summary=sessionSummary(s,games);
+  const {participants}=summary;
+  const groups=new Map();
+  let contacts=0;
+  for(const p of playerStats(s,'few',games)){
+    contacts+=p.met;
+    if(!groups.has(p.games))groups.set(p.games,[]);
+    groups.get(p.games).push(p.name);
+  }
+  // Each pair appears in both players' totals, even if they swapped roles.
+  const pairs=contacts/2, possible=participants*(participants-1)/2;
+  const meanContacts=participants?Math.round(contacts*10/participants)/10:0;
+  let period='';
+  if(matches.every(m=>Number.isFinite(m.start)&&Number.isFinite(m.end)&&m.end>=m.start)){
+    const first=Math.min(...matches.map(m=>m.start));
+    const last=Math.max(...matches.map(m=>m.end));
+    const nextDay=date.format(first)!==date.format(last);
+    period=clock.format(first)+' – '+(nextDay?date.format(last)+' ':'')+clock.format(last);
+  }
+  const day=new Intl.DateTimeFormat('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'short',timeZone:'Asia/Seoul'});
+  const formatted=day.formatToParts(new Date(s.date+'T12:00:00+09:00'))
+    .map(p=>p.type==='weekday'?'('+p.value+')':p.value).join('');
+  const playing=live(s).length;
+  return {
+    name:s.name, date:formatted, period, playing,
+    title:playing?'중간 리포트':'모임 종료 리포트',
+    metrics:summaryMetrics(summary),
+    pairs, possible, meeting:'한 사람당 평균 '+meanContacts+'명과 함께 뛰었어요.',
+    groups:[...groups].map(([games,names])=>({games,names}))
+  };
+}
+
+export function reportText(r){
+  return [
+    '🏸 '+r.name+' · '+r.title,
+    [r.date,r.period].filter(Boolean).join('  '),
+    '',
+    ...[r.metrics.slice(0,2),r.metrics.slice(2)].map(row=>row.map(([label,n,unit])=>label+' '+n+unit).join(' · ')),
+    '',
+    '함께 뛴 조합 '+r.pairs+' / '+r.possible+'쌍',
+    r.meeting,
+    '',
+    '참가자별 경기 수',
+    ...r.groups.map(g=>g.games+'경기 ('+g.names.length+'명)  '+g.names.join(' · '))
+  ].join('\n');
 }
 
 export function playerTable(s,order,games){

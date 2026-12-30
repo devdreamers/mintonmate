@@ -3,10 +3,14 @@ import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
 import {modePicker, matchReport, encounterDiagram, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
 import {recordSections, playerTable, timeline} from './records.mjs';
+import {openReport} from './report.mjs';
 import {grades, gradeLabel, players, recordPlayers, correctResult, setResultVoided, eligiblePlayers, arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finishAndQueue, today, example} from './model.mjs';
 const $ = q => document.querySelector(q);
 const key = 'minton-lightning.v1';
 const paths={
+ download:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
+ copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h1"/>',
+ share:'<path d="M12 15V3m-5 5 5-5 5 5M7 11H4v10h16V11h-3"/>',
  expand:'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
  list:'<path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
  grid:'<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>',
@@ -159,7 +163,7 @@ function peopleRows(s){
 }
 function history(s){
  if(recordView.session!==s.id)recordView={session:s.id,sort:'few',order:'first',player:''};
- return subHead(s,'경기 기록','<span class="record-scope">종료 경기 기준</span>')+recordSections(s,recordView,icon);
+ return subHead(s,'경기 기록','<div class="report-entry"><span class="record-scope">종료 경기 기준</span>'+action('report','모임 종료 리포트','btn primary','flag')+'</div>')+recordSections(s,recordView,icon);
 }
 function refreshTimeline(s){
  recordView.player=$('#record-filter').value;
@@ -264,6 +268,7 @@ document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-action]');if(!b || b.disabled)return;
  const a=b.dataset.action,id=b.dataset.id,s=current();
  switch(a){
+ case 'report':openReport(s,modal,icon);break;
  case 'record-person':
   modal('참가자별 만남 기록',`<div id="contacts" class="record-contact">${contactOverview(s,id)}</div>`);
   break;

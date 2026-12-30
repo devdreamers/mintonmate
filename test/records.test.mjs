@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {session, addPlayers, arrive, correctResult, setResultVoided, counts, today} from '../dist/model.mjs';
 import {contactOverview} from '../dist/encounters-ui.mjs';
-import {playerStats, playerTable, sessionSummary, orderedGames, timeline, recordSections} from '../dist/records.mjs';
+import {playerStats, playerTable, sessionSummary, orderedGames, timeline, recordSections, sessionReport, reportText} from '../dist/records.mjs';
+import {drawReport} from '../dist/report.mjs';
 
 function sample(){
   const s=session('복식 모임',2,'2026-12-30');
@@ -25,6 +26,77 @@ function sample(){
   return {s,a,b,c,d,e,f,late:s.players[6].id,t};
 }
 const view={sort:'few',mode:'total',player:'',order:'first'};
+
+test('the shared report includes original names and unique meetings from finished games only',()=>{
+  const {s}=sample();
+  s.players[1].name='김민준 (게스트)🏸';
+  const before=structuredClone(s);
+  const r=sessionReport(s), text=reportText(r);
+  assert.equal(r.title,'중간 리포트');
+  assert.equal(r.period,'19:00 – 19:35');
+  assert.deepEqual([r.pairs,r.possible],[9,15]);
+  assert.match(text,/한 사람당 평균 3명/);
+  assert.match(text,/총 경기 2경기 · 참가자 6명/);
+  assert.match(text,/인당 평균 1.3경기 · 최대 편차 2경기/);
+  assert.match(text,/0경기 \(1명\)  지우/);
+  assert.match(text,/1경기 \(2명\)  도윤 · 지원/);
+  assert.ok(text.includes('김민준 (게스트)🏸'));
+  assert.doesNotMatch(text,/미도착/);
+  assert.deepEqual(s,before);
+});
+
+test('correction, cancellation and restoration refresh the final report and preserve queued games',()=>{
+  const {s,a,c,d,f}=sample();
+  s.matches=s.matches.filter(m=>m.status!=='live');
+  const queue=structuredClone(s.fixtures);
+  correctResult(s,'1',[[a,f],[c,d]]);
+  const r=sessionReport(s);
+  assert.equal(r.title,'모임 종료 리포트');
+  assert.equal(r.pairs,11);
+  assert.ok(r.groups.find(g=>g.games===1).names.includes('지우'));
+  setResultVoided(s,'1',true);
+  assert.equal(sessionReport(s).pairs,6);
+  assert.equal(sessionReport(s).period,'19:20 – 19:35');
+  setResultVoided(s,'2',true);
+  assert.equal(sessionReport(s),null);
+  setResultVoided(s,'1',false);
+  setResultVoided(s,'2',false);
+  assert.deepEqual(sessionReport(s),r);
+  assert.deepEqual(s.fixtures,queue);
+});
+
+test('report uses the last court finish, including midnight, and omits incomplete time ranges',()=>{
+  const {s}=sample();
+  s.matches[1].end=Date.parse('2026-12-31T00:16:00+09:00');
+  assert.match(sessionReport(s).period,/19:00 – .+00:16/);
+  delete s.matches[0].start;
+  assert.equal(sessionReport(s).period,'');
+  assert.equal(sessionReport(session('빈 모임',2,today())),null);
+});
+
+test('a large PNG includes every name in full and grows vertically to fit the roster',()=>{
+  const {s}=sample();
+  s.name='수요일친목배드민턴번개모임'.repeat(2);
+  addPlayers(s,['우리모임제일긴이름을그대로공유할래요','<게스트>',...Array.from({length:36},(_,i)=>'참가자'+(100+i))]);
+  const drawn=[];
+  const ctx={
+    measureText:text=>({width:[...text].length*20}),
+    fillText:(value,x,y,size)=>drawn.push({value,x,y,size}),
+    scale(x,y){this.scaleY=y},
+    createLinearGradient:()=>({addColorStop(){}}),
+    beginPath(){},roundRect(){},fill(){}
+  };
+  const canvas={getContext:()=>ctx};
+  drawReport(canvas,sessionReport(s));
+  assert.equal(canvas.width,1080);
+  const lines=drawn.filter(d=>d.x===99);
+  assert.ok(lines.length>10);
+  for(const p of s.players.filter(p=>!p.expected)){
+    assert.ok(lines.some(d=>d.value.includes(p.name)),p.name);
+  }
+  assert.ok(lines.every(d=>d.size<=259 && (d.y+12)*ctx.scaleY<canvas.height));
+  assert.ok(!lines.some(d=>d.value.includes('미도착')));
+});
 
 test('a player met in both roles counts once; absent players enter after arrival and departed players retain their stats',()=>{
   const {s,a,d,f,late}=sample();
