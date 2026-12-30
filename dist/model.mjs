@@ -3,6 +3,7 @@ export const grades = ['미지정', '초심', 'D', 'C', 'B', 'A', 'S'];
 export const gradeLabel = g => g==='미지정'?'급수 미지정':g==='초심'?'초심':g+'조';
 const uid = () => crypto.randomUUID();
 export const players = s => s.players.filter(p => !p.left);
+export const eligiblePlayers = s => players(s).filter(p=>!p.rest && !p.expected);
 export const live = s => s.matches.filter(m => m.status === 'live');
 export const done = s => s.matches.filter(m => m.status === 'done');
 export const ids = m => m.teams.flat();
@@ -14,11 +15,28 @@ export function counts(s) {
 export function waiting(s) {
   const busy = new Set(live(s).flatMap(ids));
   const totals = counts(s);
-  return players(s).filter(p => !p.rest && !busy.has(p.id)).sort((a,b) =>
-    (totals.get(a.id) || 0) - (totals.get(b.id) || 0) || a.since - b.since);
+  const rotating=modeOf(s)==='rotation';
+  return eligiblePlayers(s).filter(p => !busy.has(p.id)).sort((a,b) =>
+    (rotating && a.since-b.since) || (totals.get(a.id) || 0) - (totals.get(b.id) || 0) || a.since-b.since);
 }
 export const freeCourts = s => s.courts.filter(c => !live(s).some(m => m.court === c.id));
-export function addPlayers(s, names, grade = '미지정') {
+// Use the recorded phone check-in time even if the host syncs after a court
+// finishes. Legacy logical ticks sort before new timestamps, in their old order.
+export function waitStart(s,checkedAt) {
+  if(Number.isSafeInteger(checkedAt) && checkedAt>0){
+    const since=checkedAt*1000;
+    s.tick=Math.max(s.tick,since);
+    return since;
+  }
+  s.tick=Math.max(s.tick+1,Date.now()*1000);
+  return s.tick;
+}
+export function arrive(s,p,checkedAt) {
+  if(!p || p.left || !p.expected)return;
+  p.expected=false;
+  p.since=waitStart(s,checkedAt);
+}
+export function addPlayers(s, names, grade = '미지정', {expected=false,checkedAt}={}) {
   const unique = new Set(players(s).map(p => p.name));
   const clean = names.map(n => n.trim()).filter(Boolean);
   if (!clean.length) throw Error('이름을 한 명 이상 입력해 주세요.');
@@ -28,7 +46,7 @@ export function addPlayers(s, names, grade = '미지정') {
     unique.add(n);
   }
   if(s.capacity && players(s).length+clean.length>s.capacity) throw Error('모임 정원은 '+s.capacity+'명이에요. 현재 '+players(s).length+'명이 등록되어 있어요.');
-  for (const name of clean) s.players.push({id:uid(), name, grade, since:++s.tick, rest:false, left:false});
+  for (const name of clean) s.players.push({id:uid(), name, grade, expected, since:expected?null:waitStart(s,checkedAt), rest:false, left:false});
 }
 export function session(name, courtCount, date, demo = false) {
   return {id:uid(), name, date, demo, tick:0, players:[], matches:[], courts:Array.from({length:courtCount},(_,i)=>({id:uid(),name:'코트 '+(i+1)}))};
@@ -38,12 +56,13 @@ export function propose(s, courtId) {
   const ready = waiting(s);
   const n = Math.min(courts.length, Math.floor(ready.length / 4));
   if (!n) throw Error(courts.length ? '대기 중인 참가자가 4명 필요해요.' : '지금 배정할 빈 코트가 없어요.');
+  if(modeOf(s)==='rotation')return rotationPlan(s,n).map((m,i)=>({teams:m.teams,court:courts[i].id}));
   const totals = counts(s);
   const queue = ready.map(p => ({id:p.id, games:totals.get(p.id) || 0, level:grades.indexOf(p.grade) || 3}));
   return schedule(queue,n,s.matches,modeOf(s)).map((teams,i) => ({teams, court:courts[i].id}));
 }
 function validateTeams(s, teams) {
-  const eligible = new Set(players(s).filter(p => !p.rest).map(p => p.id));
+  const eligible = new Set(eligiblePlayers(s).map(p => p.id));
   if (teams.length !== 2 || teams.some(t => t.length !== 2) ||
       !teams.flat().every(id => eligible.delete(id))) throw Error('출전 가능한 서로 다른 네 명을 선택해 주세요.');
 
@@ -72,56 +91,66 @@ export function dropFixture(s,id) {
   delete s.nextTeams;
 }
 
-export const rotationEligible = s => s.courts.length>0 && players(s).filter(p=>!p.rest).length>=4;
+export function clearFixtures(s) {
+  s.fixtures=[];
+  delete s.nextTeams;
+  delete s.lastRotationRound;
+}
 
-function rotationPlan(s, returned=[]) {
-  if(!rotationEligible(s)) throw Error('복식 대진을 만들려면 코트와 출전 가능한 참가자 네 명이 필요해요.');
-  const pool=new Map(waiting(s).map(p=>[p.id,p]));
-  let slots=freeCourts(s).length;
-  // Reserve saved, playable fixtures first, just as the board fills a free court.
-  for(const m of fixtures(s)){
-    if(!slots) break;
-    if(ids(m).every(id=>pool.has(id))){
-      for(const id of ids(m))pool.delete(id);
-      slots--;
-    }
-  }
-  slots=Math.min(slots,Math.floor(pool.size/4));
-  if(!slots)return {plan:[],bench:[]};
-  const totals=counts(s);
-  const lastRest=new Map(), rests=new Map();
-  s.matches.forEach((m,i)=>{
-    // Earlier sessions stored a single resting player's ID.
-    const sitters=Array.isArray(m.rotationBench)?m.rotationBench:m.rotationBench?[m.rotationBench]:[];
-    for(const id of sitters){
-      lastRest.set(id,i);
-      rests.set(id,(rests.get(id)||0)+1);
-    }
+export const rotationEligible = s => s.courts.length>0 && eligiblePlayers(s).length>=4;
+
+// A saved quartet can take this court if nobody outside it has waited longer
+// than its newest member. Players released by one match have the same timestamp.
+export function priorityFixture(s,pool=waiting(s)) {
+  if(pool.length<4)return;
+  const cutoff=pool[3].since;
+  const allowed=new Set(pool.filter(p=>p.since<=cutoff).map(p=>p.id));
+  const required=pool.filter(p=>p.since<cutoff).map(p=>p.id);
+  return fixtures(s).find(m=>{
+    const four=ids(m);
+    return four.every(id=>allowed.has(id)) && required.every(id=>four.includes(id));
   });
-  const justPlayed=new Set(returned);
-  const ranked=[...pool.keys()].sort((a,b)=>
-    Number(justPlayed.has(b))-Number(justPlayed.has(a)) ||
-    (rests.get(a)||0)-(rests.get(b)||0) ||
-    (totals.get(b)||0)-(totals.get(a)||0) ||
-    (lastRest.get(a)??-1)-(lastRest.get(b)??-1) ||
-    pool.get(b).since-pool.get(a).since);
-  const bench=ranked.slice(0,pool.size-slots*4);
-  for(const id of bench)pool.delete(id);
-  const queue=[...pool.values()].map(p=>({id:p.id,games:totals.get(p.id)||0,level:grades.indexOf(p.grade)||3}));
-  const plan=schedule(queue,slots,s.matches,'partner').map(teams=>({teams}));
-  return {plan,bench};
+}
+
+function rotationPlan(s,slots=freeCourts(s).length) {
+  const totals=counts(s), rests=new Map();
+  for(const m of s.matches){
+    // Earlier sessions recorded a single sitter instead of an array.
+    const bench=Array.isArray(m.rotationBench)?m.rotationBench:[m.rotationBench];
+    for(const id of bench)if(id)rests.set(id,(rests.get(id)||0)+1);
+  }
+  const rank=(a,b)=>a.since-b.since || (rests.get(b.id)||0)-(rests.get(a.id)||0) ||
+    (totals.get(a.id)||0)-(totals.get(b.id)||0);
+  let pool=waiting(s).sort(rank);
+  const plan=[];
+  while(plan.length<slots && pool.length>=4){
+    let game=priorityFixture(s,pool);
+    if(!game){
+      const cutoff=pool[3];
+      // The matcher must include everyone ahead of the cutoff. Among ties
+      // at the cutoff it can optimize partners and opponents.
+      const candidates=pool.filter(p=>rank(p,cutoff)<=0).map(p=>({
+        id:p.id, games:rank(p,cutoff)<0?0:1, level:grades.indexOf(p.grade)||3
+      }));
+      game={teams:schedule(candidates,1,s.matches,'partner')[0]};
+    }
+    plan.push(game);
+    const chosen=new Set(ids(game));
+    pool=pool.filter(p=>!chosen.has(p.id));
+  }
+  return plan;
 }
 
 export const rotationRoundChoices=[1,3,5,9];
 
 export function rotationRoundCount(s){
   if(rotationRoundChoices.includes(s.rotationRounds))return s.rotationRounds;
-  return s.courts.length===2 && players(s).filter(p=>!p.rest).length===9 ? 9 : 3;
+  return s.courts.length===2 && eligiblePlayers(s).length===9 ? 9 : 3;
 }
 
 function projectQueuedFixtures(s){
   const sim=structuredClone(s);
-  const eligible=new Set(players(sim).filter(p=>!p.rest).map(p=>p.id));
+  const eligible=new Set(eligiblePlayers(sim).map(p=>p.id));
   sim.fixtures=fixtures(sim).filter(m=>ids(m).every(id=>eligible.has(id)));
   while(sim.fixtures.length){
     const court=freeCourts(sim)[0];
@@ -142,20 +171,20 @@ export function queueRotationRounds(s,roundCount=rotationRoundCount(s)){
     // Refill vacant courts first. If play is underway, project the oldest starts
     // finishing first. Hold this round's new players apart until all courts are filled.
     const carrying=live(sim);
-    let returned=[], game=0;
+    let game=0;
     for(let i=0;i<=carrying.length;i++){
-      const {plan}=rotationPlan(sim,returned);
+      const plan=rotationPlan(sim);
       if(plan.length){
         const courts=freeCourts(sim);
         startPlan(sim,plan.map((m,i)=>({...m,court:courts[i].id})));
         for(const m of plan)additions.push({id:uid(),teams:m.teams,round,game:++game});
       }
       if(i<carrying.length){
-        returned=ids(carrying[i]);
         finish(sim,carrying[i].id);
       }
     }
-    for(const match of live(sim))finish(sim,match.id);
+    // A projected round has no observed finish order.
+    finishMatches(sim,live(sim));
   }
   s.fixtures=[...fixtures(s),...additions];
   s.lastRotationRound=firstRound+roundCount-1;
@@ -164,12 +193,14 @@ export function queueRotationRounds(s,roundCount=rotationRoundCount(s)){
 }
 
 export function finishAndQueue(s,id) {
-  const match=live(s).find(m=>m.id===id);
   finish(s,id);
   if(modeOf(s)!=='rotation' || !rotationEligible(s))return 0;
-  const {plan}=rotationPlan(s,ids(match));
-  for(const m of plan)saveFixture(s,m.teams);
-  return plan.length;
+  const additions=rotationPlan(s).filter(m=>!m.id).map(m=>({id:uid(),teams:m.teams}));
+  if(additions.length){
+    s.fixtures=[...additions,...fixtures(s)];
+    delete s.nextTeams;
+  }
+  return additions.length;
 }
 
 export function autoFixture(s) {
@@ -196,6 +227,15 @@ export function startFixture(s,id,court=freeCourts(s)[0]?.id) {
   startPlan(s,[{teams:fixture.teams,court}]);
   s.fixtures=list.filter(m=>m.id!==id);
   delete s.nextTeams;
+}
+
+export function fillNextCourt(s,court) {
+  if(modeOf(s)!=='rotation')return startFixture(s,readyFixtures(s)[0]?.id,court);
+  if(!fixtures(s).length)throw Error('먼저 대진을 만들어 주세요.');
+  const [next]=rotationPlan(s,1);
+  if(!next)throw Error('대기 중인 참가자가 4명 필요해요.');
+  if(next.id)return startFixture(s,next.id,court);
+  return startPlan(s,[{teams:next.teams,court}]);
 }
 
 export function startPlan(s, plan) {
@@ -230,9 +270,14 @@ export function editMatch(s, id, teams) {
 export function finish(s,id) {
   const m=live(s).find(m=>m.id===id);
   if(!m) throw Error('이미 처리된 경기예요.');
-  m.status='done'; m.end=Date.now();
-  const since=++s.tick;
-  for(const p of s.players) if(ids(m).includes(p.id)) p.since=since;
+  finishMatches(s,[m]);
+}
+function finishMatches(s,matches) {
+  if(!matches.length)return;
+  const end=Date.now(), since=waitStart(s);
+  for(const m of matches){m.status='done';m.end=end}
+  const returning=new Set(matches.flatMap(ids));
+  for(const p of s.players)if(returning.has(p.id))p.since=since;
 }
 export function today() {
   return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());

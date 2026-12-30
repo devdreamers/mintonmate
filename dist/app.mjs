@@ -3,7 +3,7 @@ import {participantGrid, dateChoices} from './club-board.mjs';
 import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
 import {modePicker, matchReport, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
-import {grades, gradeLabel, players, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, readyFixtures, startFixture, finishAndQueue, today, example} from './model.mjs';
+import {grades, gradeLabel, players, eligiblePlayers, arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finishAndQueue, today, example} from './model.mjs';
 const $ = q => document.querySelector(q);
 const key = 'minton-lightning.v1';
 const paths={
@@ -112,7 +112,7 @@ function stats(s){
   return `<div class="stats">${entries.map(([ic,name,val,unit,color])=>`<div class="stat"><div class="stat-ic ${color}">${icon(ic,22)}</div><div><div class="stat-label">${name}</div><strong>${val}</strong><small>${unit}</small></div></div>`).join('')}</div>`
 }
 function board(s){
- const availablePlayers=players(s).filter(p=>!p.rest).length;
+ const availablePlayers=eligiblePlayers(s).length;
  const canCreate=availablePlayers>=4;
  const rotating=s.mode==='rotation', eligible=rotationEligible(s);
  const idle=waiting(s);
@@ -133,8 +133,10 @@ function board(s){
 function courtCard(s,c,index){
  const m=live(s).find(x=>x.court===c.id);
  const team=(members,idx)=>`<div class="team"><div class="team-tag">TEAM ${idx?'B':'A'}</div>${members.map(id=>{const p=person(s,id);return `<span class="court-player"><b>${e(p.name)}</b><small>${p.grade==='미지정'?'–':e(p.grade)}</small></span>`}).join('')}</div>`;
+ const rotating=s.mode==='rotation';
+ const canFill=!m && (rotating?fixtures(s).length>0 && waiting(s).length>=4:readyFixtures(s).length>0);
  const tint=index%2?'teal':'indigo';
- return `<article class="court-card ${tint}"><div class="card-top"><h3><span class="court-color"></span>${e(c.name)}</h3><span class="status ${m?'active':''}">${m?'경기 중':'배정 대기'}</span></div><div class="playing-area ${m?'':'vacant'}"><div class="court-lines"><i></i><i></i></div>${m?team(m.teams[0],0)+'<span class="versus">VS</span>'+team(m.teams[1],1):'<div class="vacant-label">'+icon('court',27)+'<b>빈 코트</b></div>'}</div>${m?action('encounters','이전 만남 기록','text-button court-history','users',m.id):''}<div class="court-actions">${m?`<span>${icon('clock',14)} ${clock(m.start)} 시작</span><div>${action('finish','경기 종료','small-btn','',m.id)}${action('match-menu','<span class="sr">경기 옵션</span>','icon-btn','more',m.id)}</div>`:`<span>복식 2 대 2</span><button class="small-btn" data-action="fill-court" data-id="${e(c.id)}" ${readyFixtures(s).length?'':'disabled'}>이 코트 배정</button>`}</div></article>`
+ return `<article class="court-card ${tint}"><div class="card-top"><h3><span class="court-color"></span>${e(c.name)}</h3><span class="status ${m?'active':''}">${m?'경기 중':'배정 대기'}</span></div><div class="playing-area ${m?'':'vacant'}"><div class="court-lines"><i></i><i></i></div>${m?team(m.teams[0],0)+'<span class="versus">VS</span>'+team(m.teams[1],1):'<div class="vacant-label">'+icon('court',27)+'<b>빈 코트</b></div>'}</div>${m?action('encounters','이전 만남 기록','text-button court-history','users',m.id):''}<div class="court-actions">${m?`<span>${icon('clock',14)} ${clock(m.start)} 시작</span><div>${action('finish','경기 종료','small-btn','',m.id)}${action('match-menu','<span class="sr">경기 옵션</span>','icon-btn','more',m.id)}</div>`:`<span>복식 2 대 2</span><button class="small-btn" data-action="fill-court" data-id="${e(c.id)}" ${canFill?'':'disabled'}>${rotating?'대기순 배정':'이 코트 배정'}</button>`}</div></article>`
 }
 
 function subHead(s,title,button){return `<div class="subhead"><div><p>${e(s.name)} · ${s.demo?'예시 모임':dateLabel(s.date)}</p><h1>${title}</h1></div>${button||''}</div>`}
@@ -152,7 +154,7 @@ function roster(s){
 function peopleRows(s){
  const total=counts(s), all=players(s).filter(p=>p.name.toLowerCase().includes(search.toLowerCase()));
  if(!all.length)return '<div class="empty">'+(search?'검색한 이름이 없어요.':'참가자를 추가해 첫 대진을 준비하세요.')+'</div>';
- return all.map(p=>{const m=live(s).find(m=>ids(m).includes(p.id));return `<div class="person-row"><span class="avatar">${e(p.name.slice(-2))}</span><div class="person-name"><b>${e(p.name)}</b><small>${gradeLabel(p.grade)} · ${total.get(p.id)||0}게임</small></div><span class="pill ${m?'inplay':p.rest?'rest':'wait'}">${m?e(m.courtName)+' 경기 중':p.rest?'휴식 중':'대기 중'}</span>${action('player','관리','small-btn','',p.id)}</div>`}).join('')
+ return all.map(p=>{const m=live(s).find(m=>ids(m).includes(p.id));return `<div class="person-row"><span class="avatar">${e(p.name.slice(-2))}</span><div class="person-name"><b>${e(p.name)}</b><small>${gradeLabel(p.grade)} · ${total.get(p.id)||0}게임</small></div><span class="pill ${m?'inplay':p.rest || p.expected?'rest':'wait'}">${m?e(m.courtName)+' 경기 중':p.expected?'도착 예정':p.rest?'휴식 중':'대기 중'}</span>${action('player','관리','small-btn','',p.id)}</div>`}).join('')
 }
 function history(s){
  const finished=done(s).slice().reverse().sort((a,b)=>b.end-a.end);
@@ -166,6 +168,7 @@ function modal(title,body){
 const label=(name,ctrl)=>`<label class="field"><span>${name}</span>${ctrl}</label>`;
 const opts=g=>grades.map(v=>`<option ${v===g?'selected':''} value="${v}">${gradeLabel(v)}</option>`).join('');
 const submit=t=>`<button class="btn primary wide" type="submit">${t}</button>`;
+const arrivalField=()=>label('참가 상태','<select name="arrival"><option value="present">도착 · 바로 대기</option><option value="expected">도착 예정 · 출석 후 대기</option></select>');
 function newMeeting(){
  const start=today();
  const modeChoices=Object.entries(modes).map(([value,title])=>`<option value="${value}">${title}</option>`).join('');
@@ -176,7 +179,7 @@ function newMeeting(){
  ${label('정원 (선택)','<input name="capacity" type="number" step="1" min="4" placeholder="제한 없음">')}</div>
  ${label('친목 대진 방식',`<select name="mode">${modeChoices}</select>`)}
  ${label('참가자 이름 (선택)','<textarea name="names" rows="3" placeholder="이름을 쉼표나 줄바꿈으로 구분해 주세요."></textarea>')}
- ${submit('모임 시작')}</form>`);
+ ${arrivalField()}${submit('모임 시작')}</form>`);
 }
 function syncDateChoices(value){
  for(const b of document.querySelectorAll('[data-action="pick-date"]'))b.setAttribute('aria-pressed',String(b.dataset.id===value));
@@ -186,7 +189,7 @@ function sessions(){
  modal('모임 전환',`<div class="manage-list">${db.sessions.map(x=>`<button class="switch-row" data-action="switch" data-id="${e(x.id)}"><span><b>${e(x.name)}</b><small>${x.demo?'예시 모임 · ':''}${dateLabel(x.date)}</small></span>${x.id===s.id?icon('done'):icon('chev',16)}</button>`).join('')}</div>${action('new','새 모임 시작','btn primary wide','plus')}`)
 }
 function manualDialog(draft, editing){
- const s=current(), queue=players(s).filter(p=>!p.rest);
+ const s=current(), queue=eligiblePlayers(s);
  const busy=new Set(live(s).flatMap(ids));
  if(queue.length<4){notify('출전 가능한 참가자 네 명이 필요해요.');return}
  const slots=['A팀 첫 번째','A팀 두 번째','B팀 첫 번째','B팀 두 번째'];
@@ -210,7 +213,7 @@ function courtsDialog(){
 function playerDialog(id){
  const s=current(),p=person(s,id),busy=live(s).some(m=>ids(m).includes(id));
  if(!p || p.left)return;
- modal('참가자 관리',`<form data-form="edit-player" data-id="${e(id)}">${label('이름',`<input name="name" required maxlength="20" value="${e(p.name)}">`)}${label('급수',`<select name="grade">${opts(p.grade)}</select>`)}${submit('변경 저장')}</form>${busy?'<p class="help">경기 종료 후 휴식하거나 귀가 처리할 수 있어요.</p>':`<div class="modal-actions">${action('rest',p.rest?'대기 복귀':'잠시 휴식','btn','clock',id)}${action('leave-check','귀가 처리','btn','',id)}</div>`}`)
+ modal('참가자 관리',`<form data-form="edit-player" data-id="${e(id)}">${label('이름',`<input name="name" required maxlength="20" value="${e(p.name)}">`)}${label('급수',`<select name="grade">${opts(p.grade)}</select>`)}${submit('변경 저장')}</form>${busy?'<p class="help">경기 종료 후 휴식하거나 귀가 처리할 수 있어요.</p>':`<div class="modal-actions">${p.expected?action('arrive','도착 처리','btn primary','done',id):action('rest',p.rest?'대기 복귀':'잠시 휴식','btn','clock',id)}${action('leave-check','귀가 처리','btn','',id)}</div>`}`)
 }
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-action]');if(!b || b.disabled)return;
@@ -227,7 +230,7 @@ document.addEventListener('click',ev=>{
  case 'close':$('#modal').close();break;
  case 'new':newMeeting();break;
  case 'switch':change((s,db)=>{db.active=id},'모임을 전환했어요.');search='';move('board');break;
- case 'add':modal('참가자 추가',`<form data-form="add">${label('이름 또는 닉네임','<textarea name="names" rows="3" required autofocus placeholder="예: 지우, 민준, 서연, 도윤"></textarea>')}<p class="help">여러 명은 쉼표나 줄바꿈으로 구분해 주세요.</p>${label('급수',`<select name="grade">${opts('미지정')}</select>`)}${submit('참가자 등록')}</form>`);break;
+ case 'add':modal('참가자 추가',`<form data-form="add">${label('이름 또는 닉네임','<textarea name="names" rows="3" required autofocus placeholder="예: 지우, 민준, 서연, 도윤"></textarea>')}<p class="help">여러 명은 쉼표나 줄바꿈으로 구분해 주세요.</p>${label('급수',`<select name="grade">${opts('미지정')}</select>`)}${arrivalField()}${submit('참가자 등록')}</form>`);break;
  case 'courts':courtsDialog();break;
  case 'edit-court':{
   const c=s.courts.find(c=>c.id===id);if(!c)return;
@@ -235,6 +238,17 @@ document.addEventListener('click',ev=>{
  }
  case 'remove-court':change(s=>{if(!freeCourts(s).some(c=>c.id===id))throw Error('경기 중인 코트예요.');s.courts=s.courts.filter(c=>c.id!==id)},'빈 코트를 삭제했어요.');break;
  case 'drop-fixture':change(s=>dropFixture(s,id),'예정 대진을 취소했어요.');break;
+ case 'clear-fixtures':{
+  const count=fixtures(s).length;
+  if(!count)break;
+  modal('예정 대진을 모두 지울까요?',`<p class="modal-copy">이 모임의 예정 대진 <b>${count}경기</b>를 모두 지워요. ${fixturePlayer?'필터로 숨긴 대진도 포함돼요. ':''}진행 중인 경기와 완료 기록은 유지돼요.</p>
+    <div class="modal-actions clear-actions">${action('close','취소')}${action('confirm-clear-fixtures','전체 지우기','btn clear-confirm')}</div>`);
+  break;
+ }
+ case 'confirm-clear-fixtures':
+  fixturePlayer='';
+  change(clearFixtures,'예정 대진을 모두 지웠어요.');
+  break;
  case 'revise':{
   const fixture=fixtures(s).find(m=>m.id===id);
   if(fixture)manualDialog(fixture,true);
@@ -274,7 +288,7 @@ document.addEventListener('click',ev=>{
   change(s=>{for(const m of pendingPlan.plan)saveFixture(s,m.teams)},'아래 대진 리스트에 추가했어요.');
   break;
  }
- case 'fill-court':change(s=>startFixture(s,readyFixtures(s)[0]?.id,id),'대기 대진을 코트에 배정했어요.');break;
+ case 'fill-court':change(s=>fillNextCourt(s,id),'빈 코트에 배정했어요.');break;
  case 'start-fixture':change(s=>startFixture(s,id),'빈 코트에서 경기를 시작했어요.');break;
  case 'encounters':{
   const match=live(s).find(m=>m.id===id);
@@ -289,7 +303,8 @@ document.addEventListener('click',ev=>{
  case 'match-menu':modal('대진 배정 취소',`<p class="modal-copy">시작하지 않은 대진을 취소하면 네 명이 원래 대기 순서로 돌아가요. 경기 수에는 포함되지 않아요.</p>${action('cancel-match','배정 취소','btn wide','',id)}`);break;
  case 'cancel-match':change(s=>{s.matches=s.matches.filter(m=>!(m.id===id && m.status==='live'))},'배정을 취소했어요.');break;
  case 'player':playerDialog(id);break;
- case 'rest':change(s=>{const p=person(s,id);if(live(s).some(m=>ids(m).includes(id)))throw Error('경기 중인 참가자예요.');p.rest=!p.rest;if(!p.rest)p.since=++s.tick;return p.rest},v=>v?'휴식 중으로 변경했어요.':'대기 명단에 복귀했어요.');break;
+ case 'arrive':change(s=>arrive(s,person(s,id)),'도착했어요. 대기 순서에 넣었어요.');break;
+ case 'rest':change(s=>{const p=person(s,id);if(live(s).some(m=>ids(m).includes(id)))throw Error('경기 중인 참가자예요.');p.rest=!p.rest;if(!p.rest)p.since=waitStart(s);return p.rest},v=>v?'휴식 중으로 변경했어요.':'대기 명단에 복귀했어요.');break;
  case 'leave-check':modal('귀가 처리',`<p class="modal-copy">${e(person(s,id).name)} 님을 오늘 참가 명단에서 제외해요. 완료한 경기 기록은 보관해요.</p>${action('leave','귀가 처리','btn primary wide','',id)}`);break;
  case 'leave':change(s=>{if(live(s).some(m=>ids(m).includes(id)))throw Error('경기 중인 참가자예요.');person(s,id).left=true},'귀가 처리했어요.');break;
  }
@@ -298,7 +313,7 @@ $('#session-btn').onclick=()=>current().demo && db.sessions.length===1?newMeetin
 function showAttendanceLink(token){
      const url=location.origin+'/checkin/'+token;
      modal('참가자 출석 체크',label('참가자에게 공유할 링크',`<input id="attendance-url" readonly value="${e(url)}">`)+
-       '<p class="help">참가자가 이름을 입력하고 출석하면 이 모임의 참가자 명단에 반영돼요.</p>'+
+       '<p class="help">참가자가 현장에 도착해 출석하면 대기 명단에 들어와요. 도착 예정으로 등록한 분은 같은 이름으로 출석해 주세요.</p>'+
        action('copy-attendance','출석 링크 복사','btn primary wide'));
 }
 let attendanceBusy=false;
@@ -347,9 +362,9 @@ document.addEventListener('submit',ev=>{
  const x=session(name,n,v.date);
  if(v.capacity){const cap=Number(v.capacity);if(!Number.isSafeInteger(cap)||cap<4)throw Error('정원은 4명 이상의 정수로 입력해 주세요.');x.capacity=cap}
  if(Object.hasOwn(modes,v.mode))x.mode=v.mode;
- if(v.names.trim())addPlayers(x,split(v.names));db.sessions.push(x);db.active=x.id},'새 모임을 시작했어요.');
+ if(v.names.trim())addPlayers(x,split(v.names),'미지정',{expected:v.arrival==='expected'});db.sessions.push(x);db.active=x.id},'새 모임을 시작했어요.');
  if(!$('#modal').open){search='';move('board')}break;
- case 'add':change(s=>addPlayers(s,split(v.names),v.grade),'참가자를 등록했어요.');break;
+ case 'add':change(s=>addPlayers(s,split(v.names),v.grade,{expected:v.arrival==='expected'}),'참가자를 등록했어요.');break;
  case 'edit-player':change(s=>{if(!name)throw Error('이름을 입력해 주세요.');if(players(s).some(p=>p.id!==id && p.name===name))throw Error('이미 등록된 이름이에요.');const p=person(s,id);p.name=name;p.grade=v.grade},'참가자 정보를 저장했어요.');break;
  case 'edit-court':
  case 'court-add':change(s=>{if(!name)throw Error('코트 이름을 입력해 주세요.');if(s.courts.some(c=>c.id!==id && c.name===name))throw Error('이미 등록된 코트 이름이에요.');if(id){if(!freeCourts(s).some(c=>c.id===id))throw Error('경기 중인 코트예요.');s.courts.find(c=>c.id===id).name=name}else s.courts.push({id:crypto.randomUUID(),name})},'코트를 저장했어요.');break;

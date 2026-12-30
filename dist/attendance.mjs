@@ -1,4 +1,4 @@
-import {addPlayers,players} from './model.mjs';
+import {addPlayers,arrive,players} from './model.mjs';
 
 export async function fetchAttendance(s){
   const response=await fetch('/api/attendance/'+s.id,{
@@ -19,9 +19,10 @@ export function applyAttendance(s,data){
     let player=players(s).find(p=>p.name===entry.name && !p.checkinId);
     if(!player){
       if((s.capacity && players(s).length>=s.capacity) || players(s).some(p=>p.name===entry.name)){pending++;continue}
-      addPlayers(s,[entry.name],entry.grade);
+      addPlayers(s,[entry.name],entry.grade,{checkedAt:entry.checked_at});
       player=s.players.at(-1);
     }
+    arrive(s,player,entry.checked_at);
     player.checkinId=entry.id;
     seen.add(entry.id);
   }

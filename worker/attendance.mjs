@@ -27,7 +27,7 @@ export async function handle(request,env,asset){
       ON CONFLICT(session_id) DO UPDATE SET title=excluded.title,meeting_date=excluded.meeting_date,
       capacity=excluded.capacity,roster=excluded.roster,processed=excluded.processed RETURNING token`)
       .bind(id,crypto.randomUUID(),body.title.slice(0,100),body.date,body.capacity,JSON.stringify(body.roster),JSON.stringify(body.processed)),
-      db.prepare('SELECT id,name,grade FROM checkins WHERE room=? ORDER BY id').bind(id)
+      db.prepare('SELECT id,name,grade,checked_at FROM checkins WHERE room=? ORDER BY id').bind(id)
     ]);
     return json({token:room.results[0].token,checkins:visitors.results});
   }
@@ -41,13 +41,13 @@ export async function handle(request,env,asset){
     const body=await request.json().catch(()=>null);
     const name=typeof body?.name==='string'?body.name.trim().normalize('NFC'):'';
     if(!name || name.length>20 || !grades.includes(body?.grade))return error('이름과 급수를 확인해 주세요.',400);
-    const result=await env.DB.prepare(`INSERT INTO checkins(room,name,grade)
-      SELECT session_id,?,? FROM attendance_rooms AS r WHERE session_id=? AND
+    const result=await env.DB.prepare(`INSERT INTO checkins(room,name,grade,checked_at)
+      SELECT session_id,?,?,? FROM attendance_rooms AS r WHERE session_id=? AND
       (capacity=0 OR ? IN (SELECT value FROM json_each(roster)) OR
        json_array_length(roster)+(SELECT count(*) FROM checkins AS c WHERE c.room=r.session_id
          AND c.id NOT IN (SELECT value FROM json_each(r.processed))
          AND c.name NOT IN (SELECT value FROM json_each(r.roster)))<capacity)
-      ON CONFLICT(room,name) DO NOTHING`).bind(name,body.grade,room.session_id,name).run();
+      ON CONFLICT(room,name) DO NOTHING`).bind(name,body.grade,Date.now(),room.session_id,name).run();
     if(!result.meta.changes){
       const existing=await env.DB.prepare('SELECT id FROM checkins WHERE room=? AND name=?').bind(room.session_id,name).first();
       if(!existing)return error('모임 정원이 찼어요. 운영자에게 문의해 주세요.',409);

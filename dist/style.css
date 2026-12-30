@@ -35,8 +35,13 @@ dialog{width:min(440px,calc(100vw - 30px));padding:0;border:1px solid #e2deed;bo
 
 .fixtures{overflow:hidden}.fixtures-controls{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid var(--line)}
 .fixtures-controls [role=group]{display:flex;flex-wrap:wrap;gap:4px}.fixtures-controls button{border-radius:7px;font-size:.9rem;font-weight:650;padding:8px 11px;color:var(--muted)}.fixtures-controls button[aria-pressed=true]{color:#513abd;background:#f0edff}
-.fixtures-controls label{display:flex;align-items:center;gap:8px;font-size:.89rem;font-weight:650}
-.fixtures-controls select{max-width:15em;border:1px solid var(--line);border-radius:7px;padding:7px 30px 7px 10px;appearance:none;background:linear-gradient(45deg,transparent 50%,#777387 50%) calc(100% - 16px) 53%/5px 5px no-repeat,linear-gradient(135deg,#777387 50%,transparent 50%) calc(100% - 11px) 53%/5px 5px no-repeat}
+.fixtures-controls label{display:flex;align-items:center;gap:8px;font-size:.89rem;font-weight:650;min-width:0;white-space:nowrap}
+.fixtures-controls .clear-fixtures{color:#a33240;border-color:#e8c6ca;white-space:nowrap}
+.fixtures-controls .clear-fixtures:hover{background:#fff3f4}
+.clear-actions .btn{flex:1}
+.clear-actions .clear-confirm{background:#ae3342;border-color:#ae3342;color:white}
+.clear-actions .clear-confirm:hover{background:#922737}
+.fixtures-controls select{min-width:0;max-width:15em;border:1px solid var(--line);border-radius:7px;padding:7px 30px 7px 10px;appearance:none;background:linear-gradient(45deg,transparent 50%,#777387 50%) calc(100% - 16px) 53%/5px 5px no-repeat,linear-gradient(135deg,#777387 50%,transparent 50%) calc(100% - 11px) 53%/5px 5px no-repeat}
 .fixtures-table{border-collapse:collapse;width:100%;table-layout:fixed;text-align:left}.fixtures-table th,.fixtures-table td{padding:13px 18px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.fixtures-table thead th{background:#f8f8fb;color:var(--muted);font-size:.85rem}.fixtures-table tbody th,.fixtures-table td{font-size:.95rem}.fixtures-table small{display:block;font-weight:500;font-size:.8rem;color:var(--muted)}.fixtures-table tr:last-child td,.fixtures-table tr:last-child th[scope=row]{border-bottom:0}.fixtures-status{display:inline-block;padding:2px 8px;background:#eef0f4;color:#535965;font-size:.82rem;font-weight:650;border-radius:12px;margin-bottom:2px}.fixtures-status.ongoing{background:#e4f5ea;color:#28734b}
 .fixtures-note,.fixtures-wait{font-size:.9rem;color:var(--muted);line-height:1.6}.fixtures-note{padding:15px 20px 0}.fixtures-round{padding:16px 20px}.fixtures-round+.fixtures-round{border-top:1px solid var(--line)}.fixtures-round h2{font-size:1.04rem;margin-bottom:7px}.fixtures-wait{margin-top:8px}.fixtures-wait b{color:var(--ink);margin-right:6px}
 @media(max-width:760px) and (min-width:641px){.head-wrap{gap:10px;padding-inline:14px}nav{gap:0}nav a{padding:8px}}
@@ -80,7 +85,7 @@ body.presenting #app{max-width:none;margin:0;padding:clamp(18px,3vw,50px);outlin
 .member-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,145px),1fr));gap:8px;padding:0 15px 15px;max-height:420px;overflow:auto}
 .member-tile{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 4px;text-align:left;padding:10px;border:1px solid #ddd8ee;border-left:3px solid #8871c4;border-radius:8px;background:#f7f4fd;color:#3b3056}
 .member-tile.playing{background:#eff8f5;border-color:#cbe2d9;border-left-color:#489582;color:#294d46}
-.member-tile.rest{background:#f4f4f6;border-color:#e1e1e7;border-left-color:#999ba6;color:#4f5261}
+.member-tile.rest,.member-tile.expected{background:#f4f4f6;border-color:#e1e1e7;border-left-color:#999ba6;color:#4f5261}
 .member-tile:hover{box-shadow:inset 0 0 0 1px currentColor}.member-tile strong{font-size:1.03rem;overflow-wrap:anywhere}
 .member-grade,.member-tile small{font-size:.79rem;text-align:right;line-height:1.2}.member-state{font-size:.81rem;overflow-wrap:anywhere}
 .next-matches{padding-bottom:14px}.next-matches ul{list-style:none;padding:0 16px;margin:0;max-height:300px;overflow:auto}.next-matches li{border-bottom:1px solid var(--line);padding:8px 0;font-size:.92rem}

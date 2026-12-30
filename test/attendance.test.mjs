@@ -8,7 +8,8 @@ import {session,addPlayers} from '../dist/model.mjs';
 
 test('two participant devices check in anonymously and only the host imports the roster',async()=>{
   const sql=new DatabaseSync(':memory:');
-  sql.exec(readFileSync(new URL('../drizzle/0000_attendance.sql',import.meta.url),'utf8'));
+  for(const file of ['0000_attendance.sql','0001_checkin_time.sql'])
+    sql.exec(readFileSync(new URL('../drizzle/'+file,import.meta.url),'utf8'));
   const DB={prepare(query){
     const stmt=sql.prepare(query);
     return {bind(...args){return {all:()=>({results:stmt.all(...args)}),first:()=>stmt.get(...args),
@@ -19,7 +20,7 @@ test('two participant devices check in anonymously and only the host imports the
     headers:{Origin:origin,'Content-Type':'application/json',...(host?{'oai-authenticated-user-email':email}:{})},
     body:body && JSON.stringify(body)}),{DB,BOARD_OWNER_EMAIL:email},name=>new Response(name));
   const s=session('친목 모임',2,'2026-12-14');s.capacity=2;
-  addPlayers(s,['은미']);
+  addPlayers(s,['은미'],'C',{expected:true});
   const admin='/api/attendance/'+s.id;
   const snapshot={title:s.name,date:s.date,capacity:2,roster:['은미'],processed:[]};
   assert.equal((await req(admin,snapshot)).status,403);
@@ -32,7 +33,11 @@ test('two participant devices check in anonymously and only the host imports the
   const data=await (await req(admin,snapshot,true)).json();
   applyAttendance(s,data);applyAttendance(s,data);
   assert.deepEqual(s.players.map(p=>p.name),['은미','준서']);
-  assert.ok(s.players.every(p=>p.checkinId));
+  assert.ok(s.players.every(p=>p.checkinId && !p.expected));
+  for(const entry of data.checkins){
+    assert.ok(entry.checked_at>0);
+    assert.equal(s.players.find(p=>p.name===entry.name).since,entry.checked_at*1000);
+  }
   assert.equal((await req('/')).status,302);
   sql.close();
 });

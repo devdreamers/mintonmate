@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {session,addPlayers,assign,live,waiting,finish,startPlan,editMatch} from '../dist/model.mjs';
+import {session,addPlayers,assign,live,waiting,finish,startPlan,editMatch,arrive,saveFixture,rotationEligible} from '../dist/model.mjs';
 import {participantGrid,dateChoices} from '../dist/club-board.mjs';
 
 test('roster cards filter actual grades and status, including queue order and games',()=>{
@@ -35,4 +35,19 @@ test('editing a live match validates players on other courts',()=>{
  editMatch(s,first.id,teams);
  const invalid=structuredClone(teams);invalid[0][0]=second.teams[0][0];
  assert.throws(()=>editMatch(s,first.id,invalid));assert.deepEqual(first.teams,teams);
+});
+
+test('an expected participant enters the draw and roster queue only on arrival',()=>{
+  const s=session('정모',1,'2026-12-30');
+  addPlayers(s,['가','나','다']);
+  addPlayers(s,['라'],'D',{expected:true});
+  const late=s.players.at(-1), four=s.players.map(p=>p.id);
+  const teams=[four.slice(0,2),four.slice(2)];
+  assert.equal(rotationEligible(s),false);
+  assert.match(participantGrid(s,{state:'expected',grade:'all',sort:'wait'}),/도착 예정<\/span>/);
+  assert.throws(()=>saveFixture(s,teams));
+  arrive(s,late);
+  assert.equal(rotationEligible(s),true);
+  assert.equal(waiting(s).at(-1),late);
+  saveFixture(s,teams);
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {session,addPlayers,assign,live,finish,autoFixture,saveFixture,fixtures,readyFixtures,startFixture,dropFixture} from '../dist/model.mjs';
+import {session,addPlayers,assign,live,finish,autoFixture,saveFixture,fixtures,readyFixtures,startFixture,dropFixture,clearFixtures,queueRotationRounds} from '../dist/model.mjs';
 import {matchList} from '../dist/match-list.mjs';
 
 function setup(){
@@ -8,6 +8,20 @@ function setup(){
   addPlayers(s,Array.from({length:12},(_,i)=>'선수'+i));
   return s;
 }
+
+test('clear also removes legacy games and starts the next rotation list at round one',()=>{
+  const s=setup();
+  s.nextTeams=autoFixture(s);
+  clearFixtures(s);
+  assert.equal(s.nextTeams,undefined);
+  s.mode='rotation';
+  queueRotationRounds(s,3);
+  assert.equal(fixtures(s).length,9);
+  clearFixtures(s);
+  assert.deepEqual(fixtures(s),[]);
+  queueRotationRounds(s,1);
+  assert.deepEqual(fixtures(s).map(m=>m.round),[1,1,1]);
+});
 test('automatic creation rotates all twelve while saving only explicitly added games',()=>{
   const s=setup();
   const games=Array.from({length:3},()=>{

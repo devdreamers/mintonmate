@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {session,addPlayers,live,ids,waiting,fixtures,queueRotationRounds,rotationRoundCount,dropFixture,finishAndQueue,saveFixture,startFixture} from '../dist/model.mjs';
+import {session,addPlayers,live,ids,waiting,fixtures,queueRotationRounds,rotationRoundCount,dropFixture,finishAndQueue,saveFixture,startFixture,fillNextCourt,arrive} from '../dist/model.mjs';
+import {applyAttendance} from '../dist/attendance.mjs';
+import {matchList} from '../dist/match-list.mjs';
 
 function setup(){
   const s=session('정모',2,'2026-12-30');
@@ -42,17 +44,64 @@ test('close finishes before either replacement starts produce two disjoint games
   assert.equal(waiting(s).length,1);
 });
 
-test('honors existing saved games, roster changes and other draw modes',()=>{
-  const s=setup();
-  const [m]=live(s);
+test('a ready saved game cannot skip the sitter, but remains available for manual start',()=>{
+  const s=setup(), [m]=live(s), sitter=waiting(s)[0];
   saveFixture(s,m.teams);
-  assert.equal(finishAndQueue(s,m.id),0);
-  assert.equal(fixtures(s).length,1);
-  waiting(s)[0].rest=true;
-  assert.ok(finishAndQueue(s,live(s)[0].id)>0);
+  const saved=fixtures(s)[0];
+  assert.equal(finishAndQueue(s,m.id),1);
+  assert.ok(matchList(s).includes('대기순 우선'));
+  const manual=structuredClone(s);
+  startFixture(manual,saved.id,m.court);
+  assert.deepEqual(live(manual).at(-1).teams,saved.teams);
+  fillNextCourt(s,m.court);
+  assert.ok(ids(live(s).at(-1)).includes(sitter.id));
+  assert.deepEqual(fixtures(s),[saved]);
   s.mode='social';
-  startFixture(s,fixtures(s).at(-1).id);
-  assert.equal(finishAndQueue(s,live(s)[0].id),0);
+  assert.equal(finishAndQueue(s,live(s).at(-1).id),0);
+});
+
+test('delayed mobile check-in joins by arrival time between a sitter and returning players',()=>{
+  const s=setup(), [first,second]=live(s), sitter=waiting(s)[0];
+  s.matches.push({status:'done',teams:[[sitter.id,ids(first)[0]],ids(second).slice(0,2)]});
+  addPlayers(s,['늦참','미도착'],'C',{expected:true});
+  const [late,absent]=s.players.slice(-2);
+  assert.ok(!waiting(s).includes(late));
+  const checkedAt=Math.floor(Date.now())+10;
+  // The host ends the second court while the check-in is still in transit.
+  s.tick=checkedAt*1000+500;
+  queueRotationRounds(s,3);
+  assert.ok(fixtures(s).every(m=>!ids(m).includes(late.id)));
+  finishAndQueue(s,second.id);
+  const checkins=[{id:1,name:late.name,grade:'C',checked_at:checkedAt}];
+  applyAttendance(s,{checkins,token:'link'});
+  applyAttendance(s,{checkins,token:'link'});
+  assert.deepEqual(waiting(s).slice(0,2).map(p=>p.id),[sitter.id,late.id]);
+  const saved=structuredClone(fixtures(s));
+  fillNextCourt(s,second.court);
+  const next=ids(live(s).at(-1));
+  assert.ok(next.includes(late.id) && next.includes(sitter.id));
+  assert.ok(!next.includes(absent.id));
+  assert.deepEqual(live(s)[0],first);
+  assert.deepEqual(fixtures(s),saved);
+  arrive(s,absent);
+  const since=absent.since;
+  arrive(s,absent);
+  assert.equal(absent.since,since);
+  assert.equal(waiting(s).at(-1).id,absent.id);
+});
+
+test('rotation follows waiting time ahead of game count and replans at dispatch',()=>{
+  const s=session('정모',1,'2026-12-30');s.mode='rotation';
+  addPlayers(s,Array.from('ABCDEFGH'));
+  const playerIds=s.players.map(p=>p.id);
+  const old=[playerIds.slice(0,2),playerIds.slice(2,4)];
+  s.matches.push({status:'done',teams:old});
+  saveFixture(s,[playerIds.slice(4,6),playerIds.slice(6)]);
+  s.players[1].rest=true;s.players[3].left=true;
+  const four=[0,2,4,5].map(i=>playerIds[i]).sort();
+  fillNextCourt(s,s.courts[0].id);
+  assert.deepEqual(ids(live(s)[0]).sort(),four);
+  assert.equal(fixtures(s).length,1);
 });
 
 test('rotation uses the available roster and courts, including full games with no sitter',()=>{

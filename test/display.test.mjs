@@ -64,4 +64,29 @@ test('home and legacy link embed the list; display mode enters, updates and exit
   click('enter-display');click('exit-display');
   assert.deepEqual([requests,exits],[1,1]);
   assert.match(app.innerHTML,/id="fixture-list"/);
+
+  // Confirming bulk removal must clear the whole queue even with a player filter.
+  const modal=element('#modal');
+  modal.showModal=()=>{modal.open=true};
+  modal.close=()=>{modal.open=false};
+  element('#toast').classList={add(){},remove(){}};
+  assign(meeting);
+  for(const m of live(meeting))saveFixture(meeting,m.teams);
+  const other=session('다른 모임',1,'2026-12-14');
+  addPlayers(other,['A','B','C','D']);
+  other.nextTeams=[other.players.slice(0,2).map(p=>p.id),other.players.slice(2).map(p=>p.id)];
+  db.sessions.push(other);
+  data.set(key,JSON.stringify(db));winEvents.get('storage')({key});
+  const selected=live(meeting)[0].teams[0][0];
+  docEvents.get('change')({target:{id:'fixture-player',value:selected}});
+  assert.match(element('#fixture-list').innerHTML,/data-action="clear-fixtures"/);
+  click('clear-fixtures');
+  assert.match(element('#modal-inner').innerHTML,/2경기.*필터로 숨긴 대진/);
+  click('close');
+  assert.deepEqual(JSON.parse(data.get(key)),db);
+  click('clear-fixtures');click('confirm-clear-fixtures');
+  assert.equal(modal.open,false);
+  assert.deepEqual(JSON.parse(data.get(key)).sessions,[{...meeting,fixtures:[]},other]);
+  assert.doesNotMatch(app.innerHTML,/data-action="clear-fixtures"/);
+  assert.match(app.innerHTML,/아직 만든 대진이 없어요/);
 });
