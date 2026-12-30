@@ -120,3 +120,30 @@ body.presenting #app{max-width:none;margin:0;padding:clamp(18px,3vw,50px);outlin
 .next-matches .rotation-note{margin:0 15px 12px}
 
 .fixture-tools{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}.fixture-tools .fixture-drop{font-size:1.2rem;min-width:34px;min-height:34px;line-height:1;padding:5px;color:#933c40}
+
+/* Manual creation and editing share four equally sized player fields. */
+#modal-inner:has(form[data-form="manual"]){
+  padding:clamp(16px, 4vw, 24px);
+}
+form[data-form="manual"]{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:18px 12px;
+}
+form[data-form="manual"] .field{
+  margin:0;
+  min-width:0;
+  gap:6px;
+  grid-template-rows:1fr auto;
+}
+form[data-form="manual"] select{
+  height:44px;
+  padding:0 28px 0 10px;
+  font-size:1rem;
+  text-overflow:ellipsis;
+}
+form[data-form="manual"] button[type="submit"]{
+  grid-column:1/-1;
+  min-height:44px;
+  margin:0;
+}

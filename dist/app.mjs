@@ -195,7 +195,7 @@ function manualDialog(draft, editing){
    return label(title,`<select name="slot${i}" required><option value="">참가자 선택</option>${options}</select>`);
  });
  modal(editing?'대진 수정':'수동 대진 짜기',`<form data-form="manual" data-id="${e(editing?draft.id:'')}">
- <div class="field-pair">${fields.slice(0,2).join('')}</div><div class="field-pair">${fields.slice(2).join('')}</div>${submit(editing?'변경 저장':'대진 리스트에 추가')}</form>`);
+ ${fields.join('')}${submit(editing?'변경 저장':'대진 리스트에 추가')}</form>`);
  syncManualSlots();
 }
 function syncManualSlots(){
