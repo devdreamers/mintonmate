@@ -2,7 +2,8 @@ import {participantGrid, dateChoices} from './club-board.mjs';
 import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
 import {modePicker, matchReport, encounterDiagram, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
-import {grades, gradeLabel, players, eligiblePlayers, arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finishAndQueue, today, example} from './model.mjs';
+import {recordSections, playerTable, matrixTable, timeline, pairDetail} from './records.mjs';
+import {grades, gradeLabel, players, recordPlayers, correctResult, setResultVoided, eligiblePlayers, arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finishAndQueue, today, example} from './model.mjs';
 const $ = q => document.querySelector(q);
 const key = 'minton-lightning.v1';
 const paths={
@@ -28,7 +29,8 @@ let raw=null, db, storageOK=true;
 try{raw=localStorage.getItem(key); db=raw && JSON.parse(raw)}catch{storageOK=false}
 if(!db?.sessions?.length){const initial=example();db={active:initial.id,sessions:[initial]};if(storageOK)try{raw=JSON.stringify(db);localStorage.setItem(key,raw)}catch{storageOK=false}}
 let tab='board', search='', timer;
-let pendingPlan=null, contactPerson='';
+let pendingPlan=null;
+let recordView={};
 const boardFilters={state:'all',grade:'all',sort:'wait'};
 let fixturePlayer='';
 const fullscreenMode=window.matchMedia('(display-mode: fullscreen)');
@@ -156,8 +158,15 @@ function peopleRows(s){
  return all.map(p=>{const m=live(s).find(m=>ids(m).includes(p.id));return `<div class="person-row"><span class="avatar">${e(p.name.slice(-2))}</span><div class="person-name"><b>${e(p.name)}</b><small>${gradeLabel(p.grade)} · ${total.get(p.id)||0}게임</small></div><span class="pill ${m?'inplay':p.rest || p.expected?'rest':'wait'}">${m?e(m.courtName)+' 경기 중':p.expected?'도착 예정':p.rest?'휴식 중':'대기 중'}</span>${action('player','관리','small-btn','',p.id)}</div>`}).join('')
 }
 function history(s){
- const finished=done(s).slice().reverse().sort((a,b)=>b.end-a.end);
- return subHead(s,'경기 기록')+`${s.players.length?'<section class="panel contacts" id="contacts">'+contactOverview(s,contactPerson)+'</section>':''}<section class="panel"><div class="list-top"><h2>완료된 복식 경기 <small>${finished.length}</small></h2></div>${finished.length?finished.map(m=>{const team=t=>t.map(id=>e(person(s,id)?.name)).join(' · ');return `<div class="history-row"><div><strong>${e(m.courtName)}</strong><small>${clock(m.start)} – ${clock(m.end)}</small></div><div class="history-teams">${team(m.teams[0])}<em>VS</em>${team(m.teams[1])}</div></div>`}).join(''):'<div class="empty">'+icon('book',30)+'<b>아직 완료된 경기가 없어요.</b><p>코트에서 경기를 종료하면 두 팀의 기록이 여기에 쌓여요.</p></div>'}</section>`
+ if(recordView.session!==s.id)recordView={session:s.id,sort:'few',mode:'total',order:'first',player:''};
+ return subHead(s,'경기 기록','<span class="record-scope">종료 경기 기준</span>')+recordSections(s,recordView);
+}
+function refreshTimeline(s){
+ recordView.player=$('#record-filter').value;
+ recordView.order=$('#record-order').value;
+ const log=timeline(s,recordView.order,recordView.player);
+ $('#record-timeline').innerHTML=log.html;
+ $('#record-count').textContent=log.count+'경기';
 }
 
 function modal(title,body){
@@ -191,13 +200,18 @@ function sessions(){
  const s=current();
  modal('모임 전환',`<div class="manage-list">${db.sessions.map(x=>`<button class="switch-row" data-action="switch" data-id="${e(x.id)}"><span><b>${e(x.name)}</b><small>${x.demo?'예시 모임 · ':''}${dateLabel(x.date)}</small></span>${x.id===s.id?icon('done'):icon('chev',16)}</button>`).join('')}</div>${action('new','새 모임 시작','btn primary wide','plus')}`)
 }
-function manualDialog(draft, editing){
- const s=current(), queue=eligiblePlayers(s);
+function manualDialog(draft, mode='new'){
+ const record=mode==='record', editing=mode!=='new';
+ const s=current(), queue=record?recordPlayers(s):eligiblePlayers(s);
  const busy=new Set(live(s).flatMap(ids));
  if(queue.length<4){notify('출전 가능한 참가자 네 명이 필요해요.');return}
  const slots=['A팀 첫 번째','A팀 두 번째','B팀 첫 번째','B팀 두 번째'];
  const selected=draft?.teams.flat() ?? [];
  const choices=queue.map(p=>{
+   if(record){
+     const text=e(p.name+(p.left?' (귀가)':''));
+     return {id:p.id,text,description:text};
+   }
    const playing=busy.has(p.id);
    const grade=p.grade && p.grade!=='미지정' ? ' · '+gradeLabel(p.grade) : '';
    const name=e(p.name+grade);
@@ -207,9 +221,12 @@ function manualDialog(draft, editing){
    const options=choices.map(({id,text,description})=>`<option value="${e(id)}" aria-label="${description}"${selected[i]===id?' selected':''}>${text}</option>`).join('');
    return label(title,`<select name="slot${i}" required><option value="">참가자 선택</option>${options}</select>`);
  });
- modal(editing?'대진 수정':'수동 대진 짜기',`<form data-form="manual" data-id="${e(editing?draft.id:'')}">
+ const title=record?'경기 기록 수정':editing?'대진 수정':'수동 대진 짜기';
+ modal(title,`${record?`<p class="record-edit-note">${e(draft.courtName)} · ${clock(draft.start)} – ${clock(draft.end)}</p>`:''}
+ <form data-form="manual" data-mode="${mode}" data-id="${e(editing?draft.id:'')}">
  ${fields.join('')}
- ${submit(editing?'변경 저장':'대진 리스트에 추가')}</form>`);
+ ${submit(editing?'변경 저장':'대진 리스트에 추가')}</form>
+ ${record?action('void-check','기록 취소','text-button danger record-void','',draft.id):''}`);
  syncManualSlots();
 }
 function syncManualSlots(){
@@ -247,6 +264,29 @@ document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-action]');if(!b || b.disabled)return;
  const a=b.dataset.action,id=b.dataset.id,s=current();
  switch(a){
+ case 'record-person':
+  modal('참가자별 만남 기록',`<div id="contacts" class="record-contact">${contactOverview(s,id)}</div>`);
+  break;
+ case 'matrix-mode':
+  recordView.mode=id;
+  for(const el of b.parentElement.querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));
+  $('#record-matrix').innerHTML=matrixTable(s,id);
+  break;
+ case 'record-pair':modal('두 사람의 경기 기록',pairDetail(s,id,b.dataset.other));break;
+ case 'edit-record':{
+  const match=done(s).find(m=>m.id===id);
+  if(match)manualDialog(match,'record');
+  break;
+ }
+ case 'void-check':{
+  const match=done(s).find(m=>m.id===id);
+  if(match)modal('경기 기록을 취소할까요?',`<p class="modal-copy"><b>${e(match.courtName)} · ${clock(match.start)} – ${clock(match.end)}</b><br>
+   이 경기를 통계에서 제외해요. 진행 중인 경기와 예정 대진은 그대로 두고, 취소한 기록에서 복원할 수 있어요.</p>
+   <div class="modal-actions clear-actions">${action('edit-record','돌아가기','btn','',id)}${action('void-record','기록 취소','btn clear-confirm','',id)}</div>`);
+  break;
+ }
+ case 'void-record':change(s=>setResultVoided(s,id,true),'경기 기록을 취소했어요.');break;
+ case 'restore-record':change(s=>setResultVoided(s,id,false),'경기 기록을 복원했어요.');break;
  case 'roster-filter':
   boardFilters.state=id;
   $('#board-members').innerHTML=participantGrid(s,boardFilters);
@@ -279,7 +319,7 @@ document.addEventListener('click',ev=>{
   break;
  case 'revise':{
   const fixture=fixtures(s).find(m=>m.id===id);
-  if(fixture)manualDialog(fixture,true);
+  if(fixture)manualDialog(fixture,'edit');
   break;
  }
  case 'manual':manualDialog();break;
@@ -339,6 +379,7 @@ document.addEventListener('submit',ev=>{
  switch(f.dataset.form){
  case 'manual': {
   const teams=[[v.slot0,v.slot1],[v.slot2,v.slot3]];
+  if(f.dataset.mode==='record'){change(s=>correctResult(s,id,teams),'경기 기록을 수정했어요.');break}
   if(!id){reviewFixture(teams);break}
   fixturePlayer='';
   change(s=>saveFixture(s,teams,id),'대진을 수정했어요.');
@@ -378,9 +419,14 @@ document.addEventListener('change',ev=>{
    const mode=ev.target.value;
    if(Object.hasOwn(modes,mode))change(s=>{s.mode=mode},'대진 옵션을 저장했어요.');
  }
+ if(ev.target.id==='record-sort'){
+   recordView.sort=ev.target.value;
+   $('#record-players').innerHTML=playerTable(current(),recordView.sort);
+   $('#record-players').scrollTop=0;
+ }
+ if(ev.target.id==='record-filter'||ev.target.id==='record-order')refreshTimeline(current());
  if(ev.target.id==='contact-person'){
-   contactPerson=ev.target.value;
-   $('#contacts').innerHTML=contactOverview(current(),contactPerson);
+   $('#contacts').innerHTML=contactOverview(current(),ev.target.value);
    $('#contact-person').focus();
  }
 });

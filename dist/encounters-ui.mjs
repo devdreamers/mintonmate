@@ -1,4 +1,4 @@
-import {rotationRoundChoices, rotationRoundCount} from './model.mjs';
+import {recordPlayers, rotationRoundChoices, rotationRoundCount} from './model.mjs';
 import {encounterLog, modes, modeOf, teamPairs} from './matching.mjs';
 
 export const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -76,13 +76,14 @@ export function matchReport(s, plan) {
   }).join('');
 }
 export function contactOverview(s, requestedId) {
-  if (!s.players.length) return '';
-  const base=s.players.find(p=>p.id===requestedId)||s.players.find(p=>!p.left)||s.players[0];
-  const others=s.players.filter(p=>p.id!==base.id);
+  const roster=recordPlayers(s);
+  if (!roster.length) return '';
+  const base=roster.find(p=>p.id===requestedId)||roster.find(p=>!p.left)||roster[0];
+  const others=roster.filter(p=>p.id!==base.id);
   const lookup=encounterLog(s.matches);
   const rows=others.map(p=>({p,record:lookup(base.id,p.id)})).sort((a,b)=>a.record.total-b.record.total);
   const seen=rows.filter(row=>row.record.total>0).length;
-  const opts=s.players.map(p=>`<option value="${escapeHtml(p.id)}" ${p.id===base.id?'selected':''}>${escapeHtml(p.name)}${p.left?' (귀가)':''}</option>`).join('');
-  return `<div class="contact-head"><div><h2>참가자별 만남 기록</h2><p>${escapeHtml(base.name)} 님이 이번 모임에서 만난 사람 <strong>${seen} / ${others.length}명</strong></p></div><select aria-label="만남 기록을 볼 참가자" id="contact-person">${opts}</select></div>
-  ${rows.length?`<details class="contact-list" open><summary>이름별 기록</summary><table class="pairs-table"><thead><tr><th>이름</th><th>같은 코트</th><th>파트너</th><th>상대</th></tr></thead><tbody>${rows.map(({p,record})=>`<tr><th scope="row">${escapeHtml(p.name)}${p.left?' (귀가)':''}</th><td>${record.total?record.total+'회':'아직 못 만남'}</td><td>${record.partner}회</td><td>${record.opponent}회</td></tr>`).join('')}</tbody></table></details>`:'<p class="help">두 번째 참가자부터 만남 기록을 볼 수 있어요.</p>'}`;
+  const opts=roster.map(p=>`<option value="${escapeHtml(p.id)}" ${p.id===base.id?'selected':''}>${escapeHtml(p.name)}${p.left?' (귀가)':''}</option>`).join('');
+  return `<div class="contact-head"><div><p>${escapeHtml(base.name)} 님이 이번 모임에서 만난 사람 <strong>${seen} / ${others.length}명</strong></p></div><select aria-label="만남 기록을 볼 참가자" id="contact-person">${opts}</select></div>
+  ${rows.length?`<details class="contact-list" open><summary>이름별 기록</summary><table class="pairs-table"><thead><tr><th>이름</th><th>같은 코트</th><th>파트너</th><th>상대</th></tr></thead><tbody>${rows.map(({p,record})=>`<tr><th scope="row">${escapeHtml(p.name)}${p.left?' (귀가)':''}</th><td><span class="record-frequency heat-${Math.min(record.total,3)}">${record.total?record.total+'회':'아직 못 만남'}</span></td><td>${record.partner}회</td><td>${record.opponent}회</td></tr>`).join('')}</tbody></table></details>`:'<p class="help">두 번째 참가자부터 만남 기록을 볼 수 있어요.</p>'}`;
 }

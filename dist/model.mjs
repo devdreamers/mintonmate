@@ -6,6 +6,7 @@ export const players = s => s.players.filter(p => !p.left);
 export const eligiblePlayers = s => players(s).filter(p=>!p.rest && !p.expected);
 export const live = s => s.matches.filter(m => m.status === 'live');
 export const done = s => s.matches.filter(m => m.status === 'done');
+export const recordPlayers = s => s.players.filter(p => !p.expected);
 export const ids = m => m.teams.flat();
 export function counts(s) {
   const map = new Map();
@@ -109,6 +110,7 @@ export function priorityFixture(s,pool=waiting(s)) {
 function rotationPlan(s,slots=freeCourts(s).length) {
   const totals=counts(s), rests=new Map();
   for(const m of s.matches){
+    if(m.status==='void')continue;
     // Earlier sessions recorded a single sitter instead of an array.
     const bench=Array.isArray(m.rotationBench)?m.rotationBench:[m.rotationBench];
     for(const id of bench)if(id)rests.set(id,(rests.get(id)||0)+1);
@@ -265,6 +267,32 @@ export function finish(s,id) {
   const m=live(s).find(m=>m.id===id);
   if(!m) throw Error('이미 처리된 경기예요.');
   finishMatches(s,[m]);
+}
+
+function checkRecordOverlap(s,match,teams){
+  const selected=new Set(teams.flat());
+  const conflict=s.matches.some(m=>m!==match && m.start<match.end &&
+    (m.status==='live' || (m.status==='done' && match.start<m.end)) &&
+    ids(m).some(pid=>selected.has(pid)));
+  if(conflict)throw Error('같은 시간에 다른 코트에서 경기한 참가자가 있어요.');
+}
+
+// Corrections affect the past result only. They never move anyone on or off a court.
+export function correctResult(s,id,teams) {
+  const match=done(s).find(m=>m.id===id);
+  if(!match)throw Error('수정할 경기 기록을 찾을 수 없어요.');
+  const roster=new Set(recordPlayers(s).map(p=>p.id));
+  if(teams.length!==2 || teams.some(t=>t.length!==2) || !teams.flat().every(pid=>roster.delete(pid)))
+    throw Error('서로 다른 참가자 네 명을 선택해 주세요.');
+  checkRecordOverlap(s,match,teams);
+  match.teams=teams.map(team=>team.slice());
+}
+
+export function setResultVoided(s,id,voided) {
+  const match=s.matches.find(m=>m.id===id && m.status===(voided?'done':'void'));
+  if(!match)throw Error('변경할 경기 기록을 찾을 수 없어요.');
+  if(!voided)checkRecordOverlap(s,match,match.teams);
+  match.status=voided?'void':'done';
 }
 function finishMatches(s,matches) {
   if(!matches.length)return;
