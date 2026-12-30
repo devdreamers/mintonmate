@@ -1,8 +1,9 @@
+import {rotationRoundChoices, rotationRoundCount} from './model.mjs';
 import {encounterLog, modes, modeOf, teamPairs} from './matching.mjs';
 
 export const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const modeNotes = {
-  rotation:'경기가 끝나면 대기 중인 참가자부터 다음 대진에 넣어요.',
+  rotation:'참가자가 번갈아 뛰도록 여러 회차의 대진을 미리 만들어요.',
   social:'같은 코트에서 처음 만나는 조합을 가장 많이 만들어요.',
   partner:'서로 파트너였던 횟수를 먼저 비교해 새 팀을 만들어요.',
   queue:'경기 수가 같으면 오래 기다린 사람부터 뽑아 팀을 짜요.'
@@ -10,7 +11,8 @@ const modeNotes = {
 export function modePicker(s) {
   const mode=modeOf(s);
   const options=Object.entries(modes).map(([id,name])=>`<option value="${id}" ${id===mode?'selected':''}>${name}</option>`).join('');
-  return `<div class="mode-picker"><label for="match-mode">대진 옵션</label><select id="match-mode">${options}</select><p>${modeNotes[mode]}${mode==='rotation'?'':' 경기 수가 적은 사람이 우선이에요.'}</p></div>`;
+  const rounds=mode==='rotation'?`<label for="rotation-rounds">미리 짤 회차</label><select id="rotation-rounds">${rotationRoundChoices.map(n=>`<option value="${n}" ${rotationRoundCount(s)===n?'selected':''}>${n}회차</option>`).join('')}</select>`:'';
+  return `<div class="mode-picker"><label for="match-mode">대진 옵션</label><select id="match-mode">${options}</select><p>${modeNotes[mode]}${mode==='rotation'?'':' 경기 수가 적은 사람이 우선이에요.'}</p>${rounds}</div>`;
 }
 export function matchReport(s, plan) {
   const names=new Map(s.players.map(p=>[p.id,escapeHtml(p.name)]));

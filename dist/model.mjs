@@ -58,7 +58,7 @@ export function saveFixture(s, teams, id) {
   if(id){
     const index=list.findIndex(m=>m.id===id);
     if(index<0) throw Error('이미 배정된 대진이에요.');
-    list[index]=fixture;
+    list[index]={...list[index],teams:fixture.teams};
   }else list.push(fixture);
   s.fixtures=list;
   delete s.nextTeams;
@@ -112,33 +112,55 @@ function rotationPlan(s, returned=[]) {
   return {plan,bench};
 }
 
-export function automaticPlan(s) {
-  if(modeOf(s)!=='rotation')return {plan:[{teams:autoFixture(s)}],bench:[]};
-  const current=rotationPlan(s);
-  if(current.plan.length)return current;
+export const rotationRoundChoices=[1,3,5,9];
 
-  // Model queued starts and court releases on a copy; actual starts still use live availability.
-  const projected=structuredClone(s);
-  const eligible=new Set(players(projected).filter(p=>!p.rest).map(p=>p.id));
-  projected.fixtures=fixtures(projected).filter(m=>ids(m).every(id=>eligible.has(id)));
-  let returned=[];
-  while(true){
-    const court=freeCourts(projected)[0];
-    const next=court && readyFixtures(projected)[0];
-    if(next){
-      startFixture(projected,next.id,court.id);
-      continue;
-    }
-    if(!fixtures(projected).length){
-      const future=rotationPlan(projected,returned);
-      if(future.plan.length)return {...future,projected:true};
-    }
-    // Before a result is known, assume the earliest started game releases its players first.
-    const oldest=live(projected)[0];
-    if(!oldest)throw Error('다음 대진을 만들 수 있는 참가자가 부족해요.');
-    returned=ids(oldest);
-    finish(projected,oldest.id);
+export function rotationRoundCount(s){
+  if(rotationRoundChoices.includes(s.rotationRounds))return s.rotationRounds;
+  return s.courts.length===2 && players(s).filter(p=>!p.rest).length===9 ? 9 : 3;
+}
+
+function projectQueuedFixtures(s){
+  const sim=structuredClone(s);
+  const eligible=new Set(players(sim).filter(p=>!p.rest).map(p=>p.id));
+  sim.fixtures=fixtures(sim).filter(m=>ids(m).every(id=>eligible.has(id)));
+  while(sim.fixtures.length){
+    const court=freeCourts(sim)[0];
+    const next=court && readyFixtures(sim)[0];
+    if(next)startFixture(sim,next.id,court.id);
+    else finish(sim,live(sim)[0].id);
   }
+  return sim;
+}
+
+export function queueRotationRounds(s,roundCount=rotationRoundCount(s)){
+  if(!rotationEligible(s))throw Error('코트와 출전 가능한 참가자 네 명이 필요해요.');
+  if(!rotationRoundChoices.includes(roundCount))throw Error('생성할 회차를 선택해 주세요.');
+  const sim=projectQueuedFixtures(s);
+  const additions=[];
+  const firstRound=(s.lastRotationRound||0)+1;
+  for(let round=firstRound;round<firstRound+roundCount;round++){
+    // Refill vacant courts first. If play is underway, project the oldest starts
+    // finishing first. Hold this round's new players apart until all courts are filled.
+    const carrying=live(sim);
+    let returned=[], game=0;
+    for(let i=0;i<=carrying.length;i++){
+      const {plan}=rotationPlan(sim,returned);
+      if(plan.length){
+        const courts=freeCourts(sim);
+        startPlan(sim,plan.map((m,i)=>({...m,court:courts[i].id})));
+        for(const m of plan)additions.push({id:uid(),teams:m.teams,round,game:++game});
+      }
+      if(i<carrying.length){
+        returned=ids(carrying[i]);
+        finish(sim,carrying[i].id);
+      }
+    }
+    for(const match of live(sim))finish(sim,match.id);
+  }
+  s.fixtures=[...fixtures(s),...additions];
+  s.lastRotationRound=firstRound+roundCount-1;
+  delete s.nextTeams;
+  return additions.length;
 }
 
 export function finishAndQueue(s,id) {
