@@ -36,13 +36,21 @@ test('returning phone shows the court once per game and closes a cancelled call'
   await import('../dist/checkin.mjs');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(element('#court-status').textContent,'배정 대기 중');
-  turn={match:crypto.randomUUID(),court:'코트 2'};
+  turn={match:crypto.randomUUID(),court:'코트 2',partner:'서연',opponents:['지우','민준']};
   await events.get('poll')();
   assert.equal(alerts,1);
   assert.match(element('#call-title').textContent,/은미/);
   assert.equal(element('#call-court').textContent,'코트 2');
+  for(const panel of ['#court-players','#call-players']){
+    assert.equal(element(panel).hidden,false);
+    assert.equal(element(panel+' .partner').textContent,'서연');
+    assert.equal(element(panel+' .opponents').textContent,'지우 · 민준');
+  }
   dialog.close();
+  turn.partner='서연2';
   await events.get('poll')();
+  assert.equal(element('#court-players .partner').textContent,'서연2');
+  assert.equal(dialog.open,false);
   await import('../dist/checkin.mjs?reload');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(alerts,1);
@@ -54,10 +62,13 @@ test('returning phone shows the court once per game and closes a cancelled call'
   await events.get('visibilitychange')();
   assert.equal(alerts,2);
   assert.equal(element('#call-court').textContent,'코트 1');
+  assert.equal(element('#call-players').hidden,true);
+  assert.equal(element('#call-players .partner').textContent,'');
   turn=null;
   await events.get('poll')();
   assert.equal(dialog.open,false);
   assert.equal(element('#court-status').textContent,'배정 대기 중');
+  assert.equal(element('#court-players').hidden,true);
 });
 
 test('a push wakes the service worker and opens the matching check-in page',async()=>{
@@ -74,7 +85,7 @@ test('a push wakes the service worker and opens the matching check-in page',asyn
   const fetch=async (path,options)=>{
     assert.equal(path,'/api/turn/'+token);
     assert.deepEqual(JSON.parse(options.body),{subscription:endpoint});
-    return Response.json({turn:{match:crypto.randomUUID(),court:'코트 2'}});
+    return Response.json({turn:{match:crypto.randomUUID(),court:'코트 2',partner:'서연',opponents:['지우','민준']}});
   };
   runInNewContext(readFileSync(new URL('../dist/turn-worker.js',import.meta.url),'utf8'),{self,URL,fetch,AbortSignal});
   let work;
@@ -83,6 +94,7 @@ test('a push wakes the service worker and opens the matching check-in page',asyn
   await work;
   assert.equal(notifications.length,1);
   assert.match(notifications[0].title,/코트 2/);
+  assert.equal(notifications[0].body,'내 파트너 서연\n상대 팀 지우 · 민준');
   events.get('notificationclick')({notification:{...notifications[0],close(){}},waitUntil});
   await work;
   assert.equal(opened,url);

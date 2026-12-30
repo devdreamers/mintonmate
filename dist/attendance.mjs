@@ -1,13 +1,21 @@
-import {addPlayers,arrive,players,live,ids} from './model.mjs';
+import {addPlayers,arrive,players,live} from './model.mjs';
 
 export function courtAssignments(s){
-  const checkins=new Map(s.players.map(p=>[p.id,p.checkinId]));
+  const byId=new Map(s.players.map(p=>[p.id,p]));
   const assignments={};
   for(const game of live(s)){
-    for(const id of ids(game)){
-      const checkin=checkins.get(id);
-      if(Number.isSafeInteger(checkin)){
-        assignments[checkin]={match:game.id,court:game.courtName,start:game.start};
+    for(const [side,team] of game.teams.entries()){
+      const opponents=game.teams[1-side].map(id=>byId.get(id)?.name);
+      for(const [slot,id] of team.entries()){
+        const checkin=byId.get(id)?.checkinId;
+        if(!Number.isSafeInteger(checkin))continue;
+        const partner=byId.get(team[1-slot])?.name;
+        const assignment={match:game.id,court:game.courtName,start:game.start};
+        if(partner && opponents.every(Boolean)){
+          assignment.partner=partner;
+          assignment.opponents=opponents;
+        }
+        assignments[checkin]=assignment;
       }
     }
   }

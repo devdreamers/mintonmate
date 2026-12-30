@@ -28,6 +28,10 @@
       <div id="my-turn" hidden>
         <div class="turn-status" role="status">
           <strong id="court-status"></strong>
+          <dl id="court-players" class="turn-players" hidden>
+            <dt>내 파트너</dt><dd class="partner"></dd>
+            <dt>상대 팀</dt><dd class="opponents"></dd>
+          </dl>
           <p id="court-hint"></p>
         </div>
         <button type="button" class="btn primary wide" id="push-toggle" hidden>휴대폰 알림 켜기</button>
@@ -38,9 +42,13 @@
       <p id="feedback" role="status">모임 정보를 불러오는 중이에요.</p>
     </section>
   </main>
-  <dialog id="call" aria-labelledby="call-title" aria-describedby="call-court">
+  <dialog id="call" aria-labelledby="call-title" aria-describedby="call-court call-players">
     <h2 id="call-title"></h2>
     <strong id="call-court"></strong>
+    <dl id="call-players" class="turn-players" hidden>
+      <dt>내 파트너</dt><dd class="partner"></dd>
+      <dt>상대 팀</dt><dd class="opponents"></dd>
+    </dl>
     <p>배정된 코트로 이동해 주세요.</p>
     <form method="dialog"><button class="btn primary wide">확인</button></form>
   </dialog>

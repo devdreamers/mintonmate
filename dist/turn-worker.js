@@ -1,4 +1,5 @@
 // Each registration is scoped to a single invitation on this device.
+self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener('push',event=>event.waitUntil(showCourt()));
 
 async function showCourt(){
@@ -15,8 +16,10 @@ async function showCourt(){
     if(response.ok){
       const {turn}=await response.json();
       if(turn){
-        title='민턴번개 · '+turn.court;
-        body='지금 내 차례예요. 배정된 코트로 이동해 주세요.';
+        title='민턴번개 · '+turn.court+' 배정';
+        body=turn.partner && turn.opponents?.length===2
+          ? '내 파트너 '+turn.partner+'\n상대 팀 '+turn.opponents.join(' · ')
+          : '지금 내 차례예요. 배정된 코트로 이동해 주세요.';
       }else{
         body='배정이 변경됐어요. 출석 화면에서 다시 확인해 주세요.';
       }

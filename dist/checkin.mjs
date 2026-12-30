@@ -48,6 +48,12 @@ function showTurn({name,turn}){
   $('.turn-status').classList.toggle('assigned',Boolean(turn));
   $('#court-status').textContent=turn?turn.court:'배정 대기 중';
   $('#court-hint').textContent=turn?'배정된 코트로 이동해 주세요.':'이 화면을 열어 두면 내 차례에 알림창이 떠요.';
+  const hasPlayers=turn?.partner && turn.opponents?.length===2;
+  for(const panel of ['#court-players','#call-players']){
+    $(panel).hidden=!hasPlayers;
+    $(panel+' .partner').textContent=hasPlayers?turn.partner:'';
+    $(panel+' .opponents').textContent=hasPlayers?turn.opponents.join(' · '):'';
+  }
   if(!turn){
     if(dialog.open)dialog.close();
     return;
@@ -65,8 +71,8 @@ function showPushState(enabled){
   toggle.setAttribute('aria-pressed',String(enabled));
   toggle.classList.toggle('primary',!enabled);
   toggle.textContent=enabled?'휴대폰 알림 끄기':'휴대폰 알림 켜기';
-  help.textContent=enabled?'이 모임에서 코트가 배정되면 휴대폰으로 알려드려요.':
-    '출석 화면을 닫은 뒤에도 알림을 받으려면 휴대폰 알림을 켜 주세요.';
+  help.textContent=enabled?'코트가 배정되면 파트너와 상대 팀 이름도 함께 알려드려요.':
+    '휴대폰 알림을 켜면 코트 번호와 파트너, 상대 팀 이름이 알림에 표시돼요.';
 }
 
 async function preparePush(){

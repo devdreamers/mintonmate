@@ -4,6 +4,13 @@ const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Con
 const json=(body,status=200)=>Response.json(body,{status,headers});
 const error=(message,status)=>json({error:message},status);
 
+function validLineup(game,roster){
+  if(game.partner===undefined && game.opponents===undefined)return true;
+  if(!Array.isArray(game.opponents) || game.opponents.length!==2)return false;
+  const names=[game.partner,...game.opponents];
+  return new Set(names).size===3 && names.every(name=>roster.includes(name));
+}
+
 function validAssignments(body){
   if(body.assignments===undefined)return true;
   if(!Number.isSafeInteger(body.revision) || body.revision<0 || !body.assignments ||
@@ -11,7 +18,7 @@ function validAssignments(body){
   return Object.entries(body.assignments).every(([id,game])=>
     body.processed.includes(Number(id)) && uuid.test(game?.match) &&
     typeof game.court==='string' && game.court.length>0 && game.court.length<=20 &&
-    Number.isSafeInteger(game.start));
+    Number.isSafeInteger(game.start) && validLineup(game,body.roster));
 }
 
 export async function handle(request,env,asset,ctx){
@@ -52,9 +59,18 @@ export async function handle(request,env,asset,ctx){
       db.prepare('SELECT id,name,grade,checked_at FROM checkins WHERE room=? ORDER BY id').bind(id)
     ];
     if(body.assignments){
+      // A refreshed board can add names to a match started on the older version.
       queries.push(db.prepare(`INSERT INTO court_turns(room,revision,assignments) VALUES(?,?,?)
         ON CONFLICT(room) DO UPDATE SET revision=excluded.revision,assignments=excluded.assignments
-        WHERE excluded.revision>court_turns.revision`).bind(id,body.revision,JSON.stringify(body.assignments)));
+        WHERE excluded.revision>court_turns.revision OR (
+          excluded.revision=court_turns.revision AND excluded.assignments<>court_turns.assignments
+          AND EXISTS (
+            SELECT 1 FROM json_each(court_turns.assignments) old
+            JOIN json_each(excluded.assignments) fresh ON old.key=fresh.key
+            WHERE json_extract(old.value,'$.match')=json_extract(fresh.value,'$.match')
+              AND json_extract(old.value,'$.partner') IS NULL AND json_extract(fresh.value,'$.partner') IS NOT NULL
+          )
+        )`).bind(id,body.revision,JSON.stringify(body.assignments)));
     }
     const [room,visitors]=await db.batch(queries);
     if(body.assignments && Object.keys(body.assignments).length){
@@ -121,6 +137,10 @@ async function personalTurn(request,db,invite){
   if(!row)return error('출석 정보를 다시 등록해 주세요.',404);
   const game=JSON.parse(row.assignments||'{}')[row.checkin_id];
   const turn=game?{match:game.match,court:game.court}:null;
+  if(game?.partner && Array.isArray(game.opponents)){
+    turn.partner=game.partner;
+    turn.opponents=game.opponents;
+  }
   if(!device)return json({turn});
   if(body.endpoint!==undefined){
     if(body.endpoint!==null && !pushOrigin(body.endpoint))return error('지원하지 않는 알림 서비스예요.',400);

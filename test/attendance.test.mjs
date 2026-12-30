@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {handle} from '../worker/attendance.mjs';
 import {applyAttendance,courtAssignments} from '../dist/attendance.mjs';
-import {session,addPlayers,assign,live,finish,saveFixture} from '../dist/model.mjs';
+import {session,addPlayers,assign,live,finish,saveFixture,startFixture} from '../dist/model.mjs';
 
 function setup(){
   const sql=new DatabaseSync(':memory:');
@@ -87,14 +87,20 @@ test('only confirmed court assignments reach the right device, once per match',a
   assert.equal((await req(admin,active)).status,403);
   await Promise.all([req(admin,active,true),req(admin,active,true)]);
   const [game]=live(s);
-  const expected={match:game.id,court:game.courtName};
   assert.equal(sent.length,4);
   for(const [i,id] of phones.entries()){
-    const playing=game.teams.flat().includes(s.players[i].id);
+    const player=s.players[i];
+    const team=game.teams.find(pair=>pair.includes(player.id));
+    const playerName=id=>s.players.find(p=>p.id===id).name;
+    const expected=team?{
+      match:game.id,court:game.courtName,
+      partner:playerName(team.find(member=>member!==player.id)),
+      opponents:game.teams.find(pair=>pair!==team).map(playerName)
+    }:null;
     const data=await (await req(turn,{device:id})).json();
-    assert.deepEqual(data.turn,playing?expected:null);
+    assert.deepEqual(data.turn,expected);
     assert.deepEqual(await (await req(turn,{subscription:endpoints[i]})).json(),{turn:data.turn});
-    assert.equal(sent.filter(x=>x.url===endpoints[i]).length,playing?1:0);
+    assert.equal(sent.filter(x=>x.url===endpoints[i]).length,team?1:0);
   }
   assert.match(sent[0].options.headers.Authorization,/^vapid t=.+, k=/);
   assert.equal(sent[0].options.body,undefined);
@@ -110,4 +116,34 @@ test('only confirmed court assignments reach the right device, once per match',a
   assert.equal((await req(turn,{subscription:endpoints[0]})).status,404);
   const manifest=await (await req('/api/manifest/'+token)).json();
   assert.equal(manifest.start_url,'/checkin/'+token);
+});
+
+test('an edited lineup includes manually added players and upgrades an ongoing court without a second call',async t=>{
+  const {sql,req}=setup();
+  t.after(()=>sql.close());
+  const s=session('친목 모임',1,'2026-12-30');
+  const admin='/api/attendance/'+s.id, device=crypto.randomUUID();
+  const snapshot={title:s.name,date:s.date,capacity:0,roster:[],processed:[]};
+  const {token}=await (await req(admin,snapshot,true)).json();
+  await req('/api/join/'+token,{device,name:'은미',grade:'C'});
+  applyAttendance(s,await (await req(admin,snapshot,true)).json());
+  addPlayers(s,['지우','서연','민준']);
+  const [me,a,b,c]=s.players.map(p=>p.id);
+  saveFixture(s,[[me,a],[b,c]]);
+  const fixture=s.fixtures[0];
+  saveFixture(s,[[a,c],[b,me]],fixture.id);
+  startFixture(s,fixture.id);
+  const [game]=live(s);
+  const checkin=s.players[0].checkinId;
+  const basic={match:game.id,court:game.courtName,start:game.start};
+  const old={...snapshot,roster:s.players.map(p=>p.name),processed:[checkin],revision:2,assignments:{[checkin]:basic}};
+  const readTurn=async()=> (await (await req('/api/turn/'+token,{device})).json()).turn;
+  await req(admin,old,true);
+  assert.deepEqual(await readTurn(),{match:game.id,court:game.courtName});
+  const current={...old,assignments:courtAssignments(s)};
+  assert.equal((await req(admin,current,true)).status,200);
+  await req(admin,old,true);
+  assert.deepEqual(await readTurn(),{match:game.id,court:game.courtName,partner:'서연',opponents:['지우','민준']});
+  current.assignments[checkin].opponents=['지우'];
+  assert.equal((await req(admin,current,true)).status,400);
 });

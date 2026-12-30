@@ -162,6 +162,20 @@ form[data-form="manual"] button[type="submit"]{
 .turn-status strong{display:block;font-size:1.25rem;margin-bottom:6px}
 .turn-status.assigned{background:#e5f5ed;color:#185e4e}
 .turn-status.assigned strong{font-size:1.75rem}
+.turn-players:not([hidden]){
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  align-items:baseline;
+  gap:9px 16px;
+  text-align:left;
+  margin:12px 0 16px;
+  padding:14px 0;
+  border-block:1px solid #185e4e30;
+}
+.turn-players dt{font-size:.92rem;font-weight:600}
+.turn-players dd{margin:0;font-size:1.1rem;font-weight:750;overflow-wrap:anywhere}
+#call .turn-players{background:#f5f3fd;border:0;border-radius:12px;padding:16px}
+#call .turn-players dt{color:#5c4a9f}
 .checkin-page #switch-name{margin-top:8px;padding-left:0;text-decoration:underline;text-underline-offset:3px}
 #call{padding:26px;text-align:center}
 #call strong{display:block;font-size:2.25rem;color:#5742c6;line-height:1.25;margin:18px 0 8px}
