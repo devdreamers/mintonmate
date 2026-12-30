@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {session, addPlayers, propose, startPlan, assign, finish, counts, live, waiting, ids, saveFixture} from '../dist/model.mjs';
 import {encounterLog, modeOf, teamPairs} from '../dist/matching.mjs';
-import {matchReport, manualHistory, contactOverview} from '../dist/encounters-ui.mjs';
+import {matchReport, manualHistory, encounterDiagram, contactOverview} from '../dist/encounters-ui.mjs';
 
 function setup(n,courts,mode) {
   const s=session('친목',courts,'2026-12-13');
@@ -66,6 +66,36 @@ test('manual preview shows only selected pairs and their completed games before 
   assert.ok(changed.includes('선수3 · 선수5 0회 0회 0회'));
   assert.ok(changed.every(row=>!row.includes('선수4')));
   assert.equal(JSON.stringify(s),before);
+});
+test('registration diagram maps each line to the correct two players and counts only completed games',()=>{
+  const s=setup(6,2), [a,b,c,d,e,f]=s.players.map(p=>p.id);
+  const teams=[[a,b],[c,d]];
+  s.players[0].name='<지우>';
+  assert.match(encounterDiagram(s,teams),/처음 만나는 조합 6 \/ 6/);
+  s.matches=[
+    {status:'done',teams:[[a,b],[c,e]]},
+    {status:'done',teams:[[c,b],[a,f]]},
+    {status:'done',teams:[[c,d],[e,f]]},
+    {status:'live',teams},{status:'cancelled',teams}
+  ];
+  saveFixture(s,teams);
+  const before=JSON.stringify(s);
+  const diagram=encounterDiagram(s,teams);
+  assert.equal(JSON.stringify(s),before);
+  assert.doesNotMatch(diagram,/<지우>/);
+  assert.match(diagram,/처음 만나는 조합 2 \/ 6/);
+  const edges=Array.from(diagram.matchAll(/data-edge="([^"]+)"/g),m=>m[1]).sort();
+  assert.deepEqual(edges,['0-1','0-2','0-3','1-2','1-3','2-3']);
+  const labels=Object.fromEntries(Array.from(diagram.matchAll(/data-id="([^"]+)"[^>]*aria-label="([^"]+)"/g),m=>[m[1],m[2]]));
+  assert.deepEqual(labels,{
+    '0-1':'&lt;지우&gt; · 선수2, 함께 2회, 파트너 1회, 상대 1회',
+    '0-2':'&lt;지우&gt; · 선수3, 함께 2회, 파트너 0회, 상대 2회',
+    '0-3':'&lt;지우&gt; · 선수4, 함께 0회, 파트너 0회, 상대 0회',
+    '1-2':'선수2 · 선수3, 함께 2회, 파트너 1회, 상대 1회',
+    '1-3':'선수2 · 선수4, 함께 0회, 파트너 0회, 상대 0회',
+    '2-3':'선수3 · 선수4, 함께 1회, 파트너 1회, 상대 0회'
+  });
+  assert.match(encounterDiagram(s,[[a,d],[c,b]]),/data-id="0-3"[^>]*함께 2회, 파트너 1회, 상대 1회/);
 });
 test('queue mode respects wait order, partner mode rotates all partners',()=>{
   const s=setup(12,1,'queue');

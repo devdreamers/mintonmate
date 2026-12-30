@@ -35,6 +35,52 @@ export function manualHistory(s,teams){
   </table>`;
 }
 
+// Slots 0 and 1 are the top row (A), 2 and 3 the bottom row (B).
+export function encounterDiagram(s,teams) {
+  const ids=teams.flat();
+  const names=ids.map(id=>escapeHtml(s.players.find(p=>p.id===id)?.name));
+  const lookup=encounterLog(s.matches);
+  const pairs=teamPairs([[0,1],[2,3]]).map(({a,b,role})=>({
+    a,b,role,key:`${a}-${b}`,...lookup(ids[a],ids[b])
+  }));
+  const first=pairs.filter(pair=>!pair.total).length;
+  const count=({a,b,key,total,partner,opponent})=>`
+    <button type="button" class="pair-count" data-action="inspect-pair" data-id="${key}" aria-pressed="false"
+      aria-label="${names[a]} · ${names[b]}, 함께 ${total}회, 파트너 ${partner}회, 상대 ${opponent}회">
+      <span>${total}회</span>
+    </button>`;
+  const player=(i,team)=>`<div class="pair-player" data-slot="${i}"><small>${team}팀</small><strong>${names[i]}</strong></div>`;
+  const teamRow=(team)=> {
+    const pair=pairs.find(p=>p.role==='partner' && p.a===(team==='A'?0:2));
+    return `<div class="pair-side side-${team}">
+      ${player(pair.a,team)}
+      <div class="pair-link" data-edge="${pair.key}">${count(pair)}</div>
+      ${player(pair.b,team)}
+    </div>`;
+  };
+  const across=pairs.filter(p=>p.role==='opponent');
+  return `<section class="pair-review" aria-label="두 사람씩 함께 뛴 경기 수">
+    <p>이번 모임에서 함께 뛴 횟수예요. <span>종료된 경기 기준</span></p>
+    <div class="pair-map">
+      ${teamRow('A')}
+      <div class="pair-cross">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          ${across.map(({a,b,key})=>`<line data-edge="${key}" x1="${a*100}" y1="0" x2="${(b-2)*100}" y2="100" vector-effect="non-scaling-stroke"/>`).join('')}
+        </svg>
+        ${across.map(count).join('')}
+      </div>
+      ${teamRow('B')}
+    </div>
+    <div class="pair-info" aria-live="polite" aria-atomic="true">
+      <div data-info=""><strong>처음 만나는 조합 ${first} / 6</strong><p>횟수를 누르면 두 사람의 기록이 보여요.</p></div>
+      ${pairs.map(({a,b,key,total,partner,opponent})=>`<div data-info="${key}" hidden>
+        <strong>${names[a]} · ${names[b]} <b>총 ${total}회</b></strong>
+        <p>파트너 ${partner}회 · 상대 ${opponent}회</p>
+      </div>`).join('')}
+    </div>
+  </section>`;
+}
+
 export function matchReport(s, plan) {
   const names=new Map(s.players.map(p=>[p.id,escapeHtml(p.name)]));
   const lookup=encounterLog(s.matches);

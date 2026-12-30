@@ -1,7 +1,7 @@
 import {participantGrid, dateChoices} from './club-board.mjs';
 import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
-import {modePicker, matchReport, manualHistory, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
+import {modePicker, matchReport, manualHistory, encounterDiagram, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
 import {grades, gradeLabel, players, eligiblePlayers, arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finishAndQueue, today, example} from './model.mjs';
 const $ = q => document.querySelector(q);
 const key = 'minton-lightning.v1';
@@ -161,8 +161,12 @@ function history(s){
 }
 
 function modal(title,body){
- $('#modal-inner').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2><button type="button" class="icon-btn" data-action="close" aria-label="닫기">${icon('close',20)}</button></div>${body}<p role="alert" id="form-error"></p>`;
+ $('#modal-inner').innerHTML=`<div class="modal-head"><h2 id="modal-title" tabindex="-1">${title}</h2><button type="button" class="icon-btn" data-action="close" aria-label="닫기">${icon('close',20)}</button></div>${body}<p role="alert" id="form-error"></p>`;
  if(!$('#modal').open)$('#modal').showModal();
+ else {
+  $('#modal').scrollTop=0;
+  $('#modal-title').focus({preventScroll:true});
+ }
 }
 const label=(name,ctrl)=>`<label class="field"><span>${name}</span>${ctrl}</label>`;
 const opts=g=>grades.map(v=>`<option ${v===g?'selected':''} value="${v}">${gradeLabel(v)}</option>`).join('');
@@ -208,6 +212,23 @@ function syncManualSlots(){
  const taken=new Set(selected.filter(Boolean));
  for(const slot of slots)for(const option of slot.options)option.disabled=Boolean(option.value && option.value!==slot.value && taken.has(option.value));
  $('#manual-history').innerHTML=manualHistory(current(),[selected.slice(0,2),selected.slice(2)]);
+}
+function reviewFixture(teams){
+ pendingPlan={base:db,teams};
+ modal('대진 등록 확인',encounterDiagram(current(),teams)+`
+   <div class="modal-actions review-actions">
+     ${action('adjust-plan','다시 선택')}
+     ${action('confirm-plan','이대로 등록','btn primary')}
+   </div>`);
+}
+function inspectPair(button){
+ const diagram=button.closest('.pair-review');
+ const key=button.getAttribute('aria-pressed')==='true'?'':button.dataset.id;
+ const slots=key.split('-');
+ for(const el of diagram.querySelectorAll('.pair-count'))el.setAttribute('aria-pressed',String(el.dataset.id===key));
+ for(const el of diagram.querySelectorAll('[data-edge]'))el.classList.toggle('selected',el.dataset.edge===key);
+ for(const el of diagram.querySelectorAll('[data-slot]'))el.classList.toggle('selected',slots.includes(el.dataset.slot));
+ for(const el of diagram.querySelectorAll('[data-info]'))el.hidden=el.dataset.info!==key;
 }
 function courtsDialog(){
  const s=current();
@@ -273,16 +294,21 @@ document.addEventListener('click',ev=>{
       });
       break;
     }
-    const plan=[{teams:autoFixture(s)}];
-    pendingPlan={base:db,plan};
-    modal('자동 대진 미리보기',matchReport(s,plan)+action('confirm-plan','대진 리스트에 추가','btn primary wide','plus'));
+    const teams=autoFixture(s);
+    pendingPlan={base:db,teams};
+    modal('자동 대진 미리보기',matchReport(s,[{teams}])+action('review-plan','대진 리스트에 추가','btn primary wide','plus'));
   }catch(err){notify(err.message)}
   break;
  }
+ case 'inspect-pair':inspectPair(b);break;
+ case 'review-plan':
+ case 'adjust-plan':
  case 'confirm-plan':{
   if(!pendingPlan || pendingPlan.base!==db){notify('명단이 바뀌었어요. 대진을 다시 짜 주세요.');break}
+  if(a==='review-plan'){reviewFixture(pendingPlan.teams);break}
+  if(a==='adjust-plan'){manualDialog(pendingPlan);break}
   fixturePlayer='';
-  change(s=>{for(const m of pendingPlan.plan)saveFixture(s,m.teams)},'아래 대진 리스트에 추가했어요.');
+  change(s=>saveFixture(s,pendingPlan.teams),'아래 대진 리스트에 추가했어요.');
   break;
  }
  case 'fill-court':change(s=>fillNextCourt(s,id),'빈 코트에 배정했어요.');break;
@@ -314,8 +340,9 @@ document.addEventListener('submit',ev=>{
  switch(f.dataset.form){
  case 'manual': {
   const teams=[[v.slot0,v.slot1],[v.slot2,v.slot3]];
+  if(!id){reviewFixture(teams);break}
   fixturePlayer='';
-  change(s=>saveFixture(s,teams,id),id?'대진을 수정했어요.':'아래 대진 리스트에 추가했어요.');
+  change(s=>saveFixture(s,teams,id),'대진을 수정했어요.');
   break;
  }
  case 'new':
