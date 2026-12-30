@@ -6,7 +6,12 @@
 
 저장소 루트에서 `python3 -m http.server 8000 --directory dist`를 실행하고 `http://localhost:8000`을 엽니다. 별도 패키지 설치가 필요하지 않습니다. 대진 테스트는 Node.js 22 이상에서 `node --test`로 실행합니다.
 
-운영자 전용 배포는 환경 변수 `BOARD_OWNER_EMAIL`로 운영자를 지정하고 `node scripts/build-worker.mjs`로 Worker를 빌드합니다.
+## 배포
+
+- **Vercel**에서는 Root Directory를 저장소 루트(`./`)로 둡니다. 루트의 `vercel.json`이 Framework Preset을 Other로 지정하고 패키지 설치와 빌드를 건너뛴 뒤 `dist`만 배포합니다. 기존 프로젝트에서 저장소를 바꿨다면 새 저장소의 최신 커밋을 배포하세요.
+- **ChatGPT Sites**에서는 환경 변수 `BOARD_OWNER_EMAIL`로 운영자를 지정하고 `node scripts/build-worker.mjs`로 Worker를 빌드합니다. 이 로그인 제한은 Vercel 정적 배포에는 적용되지 않습니다.
+
+대진과 경기 기록은 주소(도메인)와 브라우저별로 따로 저장됩니다. 다른 주소의 기록이 자동으로 옮겨지거나 Supabase와 동기화되지는 않습니다.
 
 ## 참가자 관리
 
