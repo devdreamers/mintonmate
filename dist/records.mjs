@@ -98,7 +98,7 @@ export function sessionReport(s){
   };
 }
 
-export function reportText(r){
+export function reportSummaryText(r){
   return [
     '🏸 '+r.name+' · '+r.title,
     [r.date,r.period].filter(Boolean).join('  '),
@@ -109,14 +109,20 @@ export function reportText(r){
     r.meeting,
     '',
     '참가자별 경기 수',
-    ...r.groups.map(g=>g.games+'경기 ('+g.names.length+'명)  '+g.names.join(' · ')),
-    '',
+    ...r.groups.map(g=>g.games+'경기 ('+g.names.length+'명)  '+g.names.join(' · '))
+  ].join('\n');
+}
+
+export function reportText(r){
+  return [
+    reportSummaryText(r),
     '시간순 경기 기록 · '+r.matches.length+'경기',
     ...r.matches.map((m,i)=>[
       (i+1)+'. '+m.court+'  '+m.time+(m.duration?' ('+m.duration+')':''),
-      m.teams.map(team=>team.join(' · ')).join('  VS  ')
+      'A팀  '+m.teams[0].join(' · '),
+      'B팀  '+m.teams[1].join(' · ')
     ].join('\n'))
-  ].join('\n');
+  ].join('\n\n');
 }
 
 export function playerTable(s,order,games){
@@ -163,24 +169,26 @@ function gameDetails(s,matches){
   }));
 }
 
-function gameRows(s,matches,action='edit-record'){
-  const team=t=>t.map(e).join(' · ');
-  return `<ol class="result-list">${gameDetails(s,matches).map(m=>{
-    const label=action==='restore-record'?'복원':'수정';
-    return `<li>
-      <div class="result-meta"><b>${e(m.court)}</b><span>${m.time}${m.duration?' <small>'+m.duration+'</small>':''}</span></div>
-      <div class="result-teams"><span>${team(m.teams[0])}</span><em>VS</em><span>${team(m.teams[1])}</span></div>
-      <button type="button" class="small-btn" data-action="${action}" data-id="${e(m.id)}">${label}</button>
-    </li>`;
-  }).join('')}</ol>`;
+// The report is read-only. Only the history page supplies an edit or restore action.
+export function gameList(matches,action){
+  const team=(names,side)=>`<div class="result-side">
+    <span class="side-label">${side}팀</span>
+    <div class="result-names">${names.map(n=>`<span>${e(n)}</span>`).join('')}</div>
+  </div>`;
+  const label=action==='restore-record'?'복원':'수정';
+  return `<ol class="result-list">${matches.map(m=>`<li>
+    <div class="result-meta"><b>${e(m.court)}</b><div class="result-time"><span>${e(m.time)}</span>${m.duration?`<small>${e(m.duration)}</small>`:''}</div></div>
+    ${action?`<button type="button" class="small-btn" data-action="${action}" data-id="${e(m.id)}">${label}</button>`:''}
+    <div class="result-teams">${team(m.teams[0],'A')}<em>VS</em>${team(m.teams[1],'B')}</div>
+  </li>`).join('')}</ol>`;
 }
 
 export function timeline(s,order,player){
   const matches=orderedGames(s,order,player);
   const removed=s.matches.filter(m=>m.status==='void' && (!player||ids(m).includes(player)));
   const empty=player?'이 참가자가 완료한 경기가 없어요.':'아직 완료된 경기가 없어요. 코트에서 경기를 종료하면 기록이 쌓여요.';
-  const html=`${matches.length?gameRows(s,matches):`<p class="empty">${empty}</p>`}
-    ${removed.length?`<details class="removed-results"><summary>취소한 기록 ${removed.length}경기</summary>${gameRows(s,removed,'restore-record')}</details>`:''}`;
+  const html=`${matches.length?gameList(gameDetails(s,matches),'edit-record'):`<p class="empty">${empty}</p>`}
+    ${removed.length?`<details class="removed-results"><summary>취소한 기록 ${removed.length}경기</summary>${gameList(gameDetails(s,removed),'restore-record')}</details>`:''}`;
   return {html,count:matches.length};
 }
 

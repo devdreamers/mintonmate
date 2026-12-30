@@ -1,4 +1,4 @@
-import {sessionReport, reportText} from './records.mjs';
+import {gameList, sessionReport, reportSummaryText, reportText} from './records.mjs';
 
 const font=(size,weight)=>weight+' '+size+'px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
 
@@ -24,21 +24,23 @@ function wrapLines(words,separator,fits,keepNames=false){
 }
 
 function layoutGames(ctx,matches){
-  const courts=new Map();
   return matches.map(m=>{
-    if(!courts.has(m.court))courts.set(m.court,courts.size);
-    ctx.font=font(15,700);
-    const badge=Math.min(296,Math.max(68,Math.ceil(ctx.measureText(m.court).width)+20));
-    const stacked=badge+ctx.measureText(m.time).width>274;
-    ctx.font=font(17,650);
-    const sides=m.teams.map(team=>wrapLines(team,' · ',t=>ctx.measureText(t).width<=170));
-    const lines=Math.max(...sides.map(side=>side.length));
-    return {...m,badge,stacked,sides,lines,teal:courts.get(m.court)%2,
-      height:78+(stacked?26:0)+(lines-1)*23};
+    ctx.font=font(17,750);
+    const badge=Math.min(366,Math.max(78,Math.ceil(ctx.measureText(m.court).width)+22));
+    ctx.font=font(18,700);
+    const stacked=badge+ctx.measureText(m.time).width>272;
+    const metaHeight=stacked?83:53;
+    ctx.font=font(21,750);
+    // Move both teams to full-width rows if either pair needs more room.
+    const wide=m.teams.some(team=>ctx.measureText(team.join(' · ')).width>150);
+    const sides=m.teams.map(team=>wrapLines(team,' · ',t=>ctx.measureText(t).width<=286,true));
+    const sideHeights=sides.map(names=>46+(names.length-1)*30);
+    const teamsHeight=wide?sideHeights[0]+8+sideHeights[1]:50;
+    return {...m,badge,stacked,metaHeight,wide,sides,sideHeights,height:metaHeight+teamsHeight+26};
   });
 }
 
-// The preview, long-press save, download and native share use the exact same PNG.
+// Save and share one PNG. Its summary is also used above the responsive preview log.
 export function drawReport(canvas,r,art){
   const ctx=canvas.getContext('2d');
   const ink='#23223c', muted='#67677f', purple='#5641c7';
@@ -51,7 +53,7 @@ export function drawReport(canvas,r,art){
   const header=126+(title.length-1)*34;
   const logTop=header+260+rows.reduce((n,g)=>n+26+g.lines.length*25,0);
   const games=layoutGames(ctx,r.matches);
-  const height=logTop+56+games.reduce((n,g)=>n+g.height,0);
+  const height=logTop+68+games.reduce((n,g)=>n+g.height,0);
   // Keep the whole session in one image, within a mobile-friendly pixel budget.
   const width=432, scale=Math.min(2.5,8192/height,Math.sqrt(6000000/(width*height)));
   canvas.width=Math.ceil(width*scale);
@@ -113,25 +115,34 @@ export function drawReport(canvas,r,art){
     g.lines.forEach((line,i)=>text(line,99,cy+i*25,16,600,ink,'left',259));
     y+=26+g.lines.length*25;
   }
-  text('시간순 경기 기록',22,logTop+15,18,750,ink);
-  text(games.length+'경기',410,logTop+15,15,700,purple,'right');
-  y=logTop+36;
-  games.forEach((g,index)=>{
-    rect(22,y,388,1,'#e5e4ef');
-    const meta=y+23;
-    text(String(index+1).padStart(2,'0'),22,meta,14,650,muted,'left',26);
-    rect(55,meta-13,g.badge,26,g.teal?'#e2f6f3':'#f1effc',7);
-    text(g.court,55+g.badge/2,meta,15,700,g.teal?'#12695f':purple,'center',g.badge-12);
-    const timeY=meta+(g.stacked?26:0);
-    text(g.time,g.stacked?55:67+g.badge,timeY,15,600,ink,'left',g.stacked?279:274-g.badge);
-    text(g.duration,410,timeY,14,550,muted,'right',63);
-    const center=timeY+31+(g.lines-1)*11.5;
-    text('VS',216,center,14,800,purple,'center');
-    g.sides.forEach((side,i)=>side.forEach((name,j)=>{
-      text(name,i?325:107,center+(j-(side.length-1)/2)*23,17,650,ink,'center',170);
-    }));
+  rect(0,logTop,width,height-logTop,'#eff1f7');
+  text('시간순 경기 기록',22,logTop+30,21,800,ink);
+  text(games.length+'경기',410,logTop+30,17,700,purple,'right');
+  y=logTop+56;
+  for(const g of games){
+    rect(12,y,408,g.height-12,'#fff',16);
+    rect(26,y+12,g.badge,31,'#31344d',8);
+    text(g.court,26+g.badge/2,y+28,17,750,'#fff','center',g.badge-14);
+    const timeY=y+(g.stacked?62:28);
+    text(g.time,g.stacked?26:38+g.badge,timeY,18,700,ink,'left',g.stacked?284:272-g.badge);
+    text(g.duration,405,timeY,16,600,'#555d70','right',80);
+    const top=y+g.metaHeight;
+    if(!g.wide)text('VS',216,top+25,15,800,'#656981','center');
+    g.sides.forEach((names,i)=>{
+      const fill=i?'#e1f6f1':'#efecff', color=i?'#08584c':'#3d2d91';
+      if(g.wide){
+        const row=top+(i?g.sideHeights[0]+8:0);
+        rect(26,row,380,g.sideHeights[i],fill,10);
+        text(i?'B팀':'A팀',41,row+23,16,750,color);
+        names.forEach((name,j)=>text(name,92,row+23+j*30,21,750,color,'left',298));
+      }else{
+        const x=i?239:26;
+        rect(x,top,167,50,fill,10);
+        text(names[0],x+83.5,top+25,21,750,color,'center',150);
+      }
+    });
     y+=g.height;
-  });
+  }
   return logTop/height;
 }
 
@@ -198,11 +209,21 @@ export async function openReport(s,modal,icon){
     const url=URL.createObjectURL(blob);
     dialog.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
     const img=new Image();
-    img.alt=message;
+    img.alt=reportSummaryText(r);
     img.src=url;
+    await img.decode();
+    if(!preview.isConnected || !dialog.open)return;
     if(!preview.querySelector('textarea')){
-      preview.replaceChildren(img);
-      const logOffset=()=>img.clientHeight*logPosition-10;
+      // Keep player names at reading size even when a long PNG would scale down.
+      const intro=document.createElement('div');
+      intro.className='report-intro';
+      intro.style.aspectRatio=img.naturalWidth+' / '+(img.naturalHeight*logPosition);
+      intro.append(img);
+      const log=document.createElement('section');
+      log.className='report-log';
+      log.innerHTML='<h3>시간순 경기 기록 <span>'+r.matches.length+'경기</span></h3>'+gameList(r.matches);
+      preview.replaceChildren(intro,log);
+      const logOffset=()=>intro.offsetHeight;
       const nearLog=()=>preview.scrollTop>0 && preview.scrollTop>=Math.min(logOffset(),preview.scrollHeight-preview.clientHeight)-3;
       const updateJump=()=>{
         jump.hidden=!img.isConnected || preview.scrollHeight<=preview.clientHeight;
@@ -212,7 +233,8 @@ export async function openReport(s,modal,icon){
       preview.onscroll=updateJump;
       const observer=new ResizeObserver(updateJump);
       observer.observe(preview);
-      observer.observe(img);
+      observer.observe(intro);
+      observer.observe(log);
       dialog.addEventListener('close',()=>observer.disconnect(),{once:true});
     }
     save.download=s.date+'_'+s.name.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_')+'_'+r.title+'.png';

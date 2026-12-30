@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {session, addPlayers, arrive, correctResult, setResultVoided, counts, today} from '../dist/model.mjs';
 import {contactOverview} from '../dist/encounters-ui.mjs';
-import {playerStats, playerTable, sessionSummary, orderedGames, timeline, recordSections, sessionReport, reportText} from '../dist/records.mjs';
+import {playerStats, playerTable, sessionSummary, orderedGames, timeline, recordSections, sessionReport, reportText, gameList} from '../dist/records.mjs';
 import {drawReport} from '../dist/report.mjs';
 
 function sample(){
@@ -56,7 +56,24 @@ test('the report lists both teams, the original court and duration in actual sta
     teams:[['은미 (게스트) 🏸','민준'],['서연','도윤']]
   });
   assert.equal(reportText(r).split('시간순 경기 기록')[1],
-    ' · 2경기\n1. 구산중 1코트  19:00 – 19:17 (17분)\n은미 (게스트) 🏸 · 민준  VS  서연 · 도윤\n2. 코트 2  19:20 – 19:35 (15분)\n은미 (게스트) 🏸 · 서연  VS  민준 · 지원');
+    ' · 2경기\n\n1. 구산중 1코트  19:00 – 19:17 (17분)\nA팀  은미 (게스트) 🏸 · 민준\nB팀  서연 · 도윤\n\n2. 코트 2  19:20 – 19:35 (15분)\nA팀  은미 (게스트) 🏸 · 서연\nB팀  민준 · 지원');
+});
+
+test('report uses read-only, escaped team cards while history keeps its edit and restore buttons',()=>{
+  const {s}=sample();
+  s.players[2].name='<손님> 🏸';
+  s.matches[0].courtName='강당 & 특별 코트';
+  const preview=gameList(sessionReport(s).matches);
+  assert.equal(preview.match(/<li>/g).length,2);
+  assert.equal(preview.match(/class="result-side"/g).length,4);
+  assert.equal(preview.match(/&lt;손님&gt; 🏸/g).length,2);
+  assert.match(preview,/강당 &amp; 특별 코트/);
+  assert.doesNotMatch(preview,/<button|<손님>|data-action/);
+  setResultVoided(s,'1',true);
+  const {html}=timeline(s);
+  assert.match(html,/data-action="edit-record" data-id="2"/);
+  assert.match(html,/data-action="restore-record" data-id="1"/);
+  assert.doesNotMatch(gameList(sessionReport(s).matches),/코트 1/);
 });
 
 test('court finishes can cross, and undated records come last with no invented times',()=>{
@@ -140,7 +157,10 @@ test('a large PNG includes every name in full and grows vertically to fit the ro
   const position=drawReport(canvas,sessionReport(s));
   assert.ok(position>0 && position<1);
   assert.ok(canvas.height<=8192);
-  assert.equal(drawn.filter(d=>d.value==='VS').length,48);
+  const log=drawn.slice(drawn.findIndex(d=>d.value==='시간순 경기 기록'));
+  for(const label of ['A팀','B팀',s.players[0].name]){
+    assert.equal(log.filter(d=>d.value===label).length,48);
+  }
   assert.ok(drawn.every(d=>d.size>0 && (d.y+10)*ctx.scaleY<canvas.height));
 });
 
@@ -203,7 +223,7 @@ test('history is ordered by actual start, filters by player, and shows Korean ti
   const log=timeline(s,'first',d);
   assert.equal(log.count,1);
   assert.match(log.html,/코트 1.*19:00 – 19:17.*17분/);
-  assert.match(log.html,/은미 · 민준.*VS.*서연 · 도윤/);
+  assert.match(log.html,/A팀.*은미.*민준.*VS.*B팀.*서연.*도윤/s);
   assert.doesNotMatch(log.html,/코트 2/);
   s.matches[0].start=Date.parse('2026-12-30T23:53:00+09:00');
   s.matches[0].end=s.matches[0].start+15*60000;
@@ -219,7 +239,7 @@ test('editing, voiding and restoring a past result update all views without touc
   correctResult(s,'1',[[a,f],[c,d]]);
   assert.equal(counts(s).get(f),1);
   assert.equal(playerStats(s).find(p=>p.id===f).met,3);
-  assert.match(timeline(s,'first',f).html,/은미 · 지우/);
+  assert.match(timeline(s,'first',f).html,/A팀.*은미.*지우.*B팀/s);
   setResultVoided(s,'1',true);
   assert.equal(timeline(s,'first',f).count,0);
   assert.match(timeline(s,'first',f).html,/취소한 기록 1경기/);
