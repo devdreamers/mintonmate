@@ -23,7 +23,8 @@ export function matchList(s,selected=''){
     if(player && !m.teams.flat().includes(player.id)) return '';
     const available=ready.has(m.id);
     const sides=m.teams.map((team,j)=>`<div class="lineup-side"><small>${j?'B팀':'A팀'}</small><strong>${teamLabel(s,team)}</strong></div>`);
-    return `<article class="lineup-card"><h4><span>대기 ${i+1}</span><button class="small-btn" data-action="revise" data-id="${e(m.id)}">대진 수정</button></h4>
+    return `<article class="lineup-card"><h4><span>대기 ${i+1}</span><span class="fixture-tools"><button class="small-btn" data-action="revise" data-id="${e(m.id)}">대진 수정</button>
+      <button type="button" class="small-btn fixture-drop" data-action="drop-fixture" data-id="${e(m.id)}" title="예정 대진 취소" aria-label="대기 ${i+1} 경기 취소">×</button></span></h4>
       <div class="lineup-pair">${sides[0]}<i>VS</i>${sides[1]}</div>
       <div class="fixture-actions"><span class="fixture-state ${available && court?'ready':''}">${available?(court?'배정 가능':'코트 대기'):'선수 대기'}</span>
       <button class="small-btn" data-action="start-fixture" data-id="${e(m.id)}" ${available && court?'':'disabled'}>경기 시작</button></div></article>`;

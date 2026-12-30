@@ -118,3 +118,5 @@ body.presenting #app{max-width:none;margin:0;padding:clamp(18px,3vw,50px);outlin
 .next-matches .mode-picker select{width:100%;min-width:0}
 .mode-picker p,.rotation-note,.rotation-rest{white-space:normal;overflow-wrap:anywhere;line-height:1.55}
 .next-matches .rotation-note{margin:0 15px 12px}
+
+.fixture-tools{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}.fixture-tools .fixture-drop{font-size:1.2rem;min-width:34px;min-height:34px;line-height:1;padding:5px;color:#933c40}

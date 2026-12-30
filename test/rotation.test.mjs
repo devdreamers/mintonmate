@@ -26,7 +26,7 @@ test('whichever court finishes first, the sitter enters and only that court chan
       const [next]=fixtures(s);
       assert.ok(ids(next).includes(sitter));
       assert.equal(ids(next).filter(id=>ids(match).includes(id)).length,3);
-      assert.equal(automaticPlan(s).plan.length,0);
+      assert.ok(automaticPlan(s).projected);
       startFixture(s,next.id);
       assert.equal(live(s).at(-1).court,match.court);
       assert.deepEqual(live(s)[0],other);
@@ -52,7 +52,7 @@ test('honors existing saved games, roster changes and other draw modes',()=>{
   assert.equal(finishAndQueue(s,m.id),0);
   assert.equal(fixtures(s).length,1);
   waiting(s)[0].rest=true;
-  assert.deepEqual(automaticPlan(s).plan,[]);
+  assert.ok(automaticPlan(s).projected);
   assert.ok(finishAndQueue(s,live(s)[0].id)>0);
   s.mode='social';
   assert.equal(automaticPlan(s).plan.length,1);
@@ -73,4 +73,23 @@ test('rotation uses the available roster and courts, including full games with n
     const next=ids(fixtures(s)[0]);
     assert.equal(next.filter(id=>bench.includes(id)).length,Math.min(4,bench.length));
   }
+});
+
+test('advance previews include the sitter, account for queued games, and keep live courts unchanged',()=>{
+  const s=setup(), initial=structuredClone(s), sitter=waiting(s)[0].id;
+  const {plan,projected}=automaticPlan(s);
+  assert.equal(projected,true);
+  assert.ok(ids(plan[0]).includes(sitter));
+  assert.deepEqual(s,initial);
+  saveFixture(s,plan[0].teams);
+  assert.throws(()=>startFixture(s,fixtures(s)[0].id));
+  const second=automaticPlan(s);
+  assert.ok(second.projected);
+  assert.ok(ids(second.plan[0]).some(id=>!ids(plan[0]).includes(id)));
+  saveFixture(s,second.plan[0].teams);
+  const [firstQueued]=fixtures(s);
+  assert.equal(finishAndQueue(s,live(s)[0].id),0);
+  startFixture(s,firstQueued.id);
+  assert.deepEqual(live(s).at(-1).teams,firstQueued.teams);
+  assert.deepEqual(fixtures(s)[0].teams,second.plan[0].teams);
 });

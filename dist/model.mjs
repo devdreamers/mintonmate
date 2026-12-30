@@ -64,6 +64,14 @@ export function saveFixture(s, teams, id) {
   delete s.nextTeams;
 }
 
+export function dropFixture(s,id) {
+  const list=fixtures(s);
+  const index=list.findIndex(m=>m.id===id);
+  if(index<0)throw Error('이미 목록에서 빠진 대진이에요.');
+  s.fixtures=list.filter(m=>m.id!==id);
+  delete s.nextTeams;
+}
+
 export const rotationEligible = s => s.courts.length>0 && players(s).filter(p=>!p.rest).length>=4;
 
 function rotationPlan(s, returned=[]) {
@@ -105,8 +113,32 @@ function rotationPlan(s, returned=[]) {
 }
 
 export function automaticPlan(s) {
-  if(modeOf(s)==='rotation')return rotationPlan(s);
-  return {plan:[{teams:autoFixture(s)}],bench:[]};
+  if(modeOf(s)!=='rotation')return {plan:[{teams:autoFixture(s)}],bench:[]};
+  const current=rotationPlan(s);
+  if(current.plan.length)return current;
+
+  // Model queued starts and court releases on a copy; actual starts still use live availability.
+  const projected=structuredClone(s);
+  const eligible=new Set(players(projected).filter(p=>!p.rest).map(p=>p.id));
+  projected.fixtures=fixtures(projected).filter(m=>ids(m).every(id=>eligible.has(id)));
+  let returned=[];
+  while(true){
+    const court=freeCourts(projected)[0];
+    const next=court && readyFixtures(projected)[0];
+    if(next){
+      startFixture(projected,next.id,court.id);
+      continue;
+    }
+    if(!fixtures(projected).length){
+      const future=rotationPlan(projected,returned);
+      if(future.plan.length)return {...future,projected:true};
+    }
+    // Before a result is known, assume the earliest started game releases its players first.
+    const oldest=live(projected)[0];
+    if(!oldest)throw Error('다음 대진을 만들 수 있는 참가자가 부족해요.');
+    returned=ids(oldest);
+    finish(projected,oldest.id);
+  }
 }
 
 export function finishAndQueue(s,id) {

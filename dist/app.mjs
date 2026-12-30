@@ -3,7 +3,7 @@ import {participantGrid, dateChoices} from './club-board.mjs';
 import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
 import {modePicker, matchReport, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
-import {grades, gradeLabel, players, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, automaticPlan, rotationEligible, saveFixture, readyFixtures, startFixture, finishAndQueue, today, example} from './model.mjs';
+import {grades, gradeLabel, players, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, automaticPlan, rotationEligible, saveFixture, dropFixture, readyFixtures, startFixture, finishAndQueue, today, example} from './model.mjs';
 const $ = q => document.querySelector(q);
 const key = 'minton-lightning.v1';
 const paths={
@@ -127,7 +127,7 @@ function board(s){
  <div class="club-columns"><section class="panel club-members"><div class="panel-head"><h2>참가자 현황 <small>${players(s).length}${s.capacity?' / '+s.capacity:''}</small></h2><div class="attendance-actions">${action('attendance','출석 체크'+(s.checkinToken?' · '+s.players.filter(p=>p.checkinId).length+'명':''),'small-btn','users')}${action('add','참가자 추가','text-button add-link','plus')}</div></div>
  <p id="attendance-sync" role="status">${s.checkinPending?'명단 반영 대기 '+s.checkinPending+'명':''}</p><div id="board-members">${participantGrid(s,boardFilters)}</div></section>
  <aside class="panel next-matches"><div class="panel-head"><h2>대진 짜기</h2></div>
- ${modePicker(s)}${rotating?`<p class="help rotation-note">${rotationNote}</p>`:''}<button class="btn primary wide" data-action="assign" ${canCreate && (!rotating || eligible && freeCourts(s).length && idle.length>=4)?'':'disabled'}>자동 대진 짜기</button><button class="btn wide manual-button" data-action="manual" ${canCreate?'':'disabled'}>수동 대진 짜기</button></aside></div>
+ ${modePicker(s)}${rotating?`<p class="help rotation-note">${rotationNote}</p>`:''}<button class="btn primary wide" data-action="assign" ${canCreate && (!rotating || eligible)?'':'disabled'}>자동 대진 짜기</button><button class="btn wide manual-button" data-action="manual" ${canCreate?'':'disabled'}>수동 대진 짜기</button></aside></div>
  ${boardMatchList(s)}`;
 }
 function courtCard(s,c,index){
@@ -234,6 +234,7 @@ document.addEventListener('click',ev=>{
   modal('코트 편집',`<form data-form="edit-court" data-id="${e(id)}">${label('코트 이름',`<input required name="name" maxlength="20" value="${e(c.name)}">`)}${submit('변경 저장')}</form>${action('remove-court','이 코트 삭제','text-button danger','',id)}`);break;
  }
  case 'remove-court':change(s=>{if(!freeCourts(s).some(c=>c.id===id))throw Error('경기 중인 코트예요.');s.courts=s.courts.filter(c=>c.id!==id)},'빈 코트를 삭제했어요.');break;
+ case 'drop-fixture':change(s=>dropFixture(s,id),'예정 대진을 취소했어요.');break;
  case 'revise':{
   const fixture=fixtures(s).find(m=>m.id===id);
   if(fixture)manualDialog(fixture,true);
@@ -248,11 +249,11 @@ document.addEventListener('click',ev=>{
  case 'manual':manualDialog();break;
  case 'assign':{
   try{
-    const {plan,bench}=automaticPlan(s);
-    if(!plan.length){notify('대진 리스트에서 준비된 경기를 시작해 주세요.');break}
+    const {plan,bench,projected}=automaticPlan(s);
     pendingPlan={base:db,plan};
     const rest=bench.length?`<p class="rotation-rest">이번 대기 · <b>${bench.map(id=>e(person(s,id).name)).join(' · ')}</b></p>`:'';
-    modal('자동 대진 미리보기',rest+matchReport(s,plan)+action('confirm-plan','대진 리스트에 추가','btn primary wide','plus'));
+    const note=projected?'<p class="modal-copy">예정 대진을 미리 만듭니다. 네 명이 모두 준비되면 빈 코트에서 시작할 수 있어요.</p>':'';
+    modal('자동 대진 미리보기',note+rest+matchReport(s,plan)+action('confirm-plan','대진 리스트에 추가','btn primary wide','plus'));
   }catch(err){notify(err.message)}
   break;
  }

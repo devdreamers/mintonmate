@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {session,addPlayers,assign,live,finish,autoFixture,saveFixture,fixtures,readyFixtures,startFixture} from '../dist/model.mjs';
+import {session,addPlayers,assign,live,finish,autoFixture,saveFixture,fixtures,readyFixtures,startFixture,dropFixture} from '../dist/model.mjs';
 import {matchList} from '../dist/match-list.mjs';
 
 function setup(){
@@ -34,4 +34,18 @@ test('full courts allow planning, editing a single saved game and starting one e
   assert.deepEqual(live(s).at(-1).teams,a.teams);
   assert.throws(()=>startFixture(s,second.id));
   assert.equal((matchList(s).match(/data-action="start-fixture"/g)||[]).length,1);
+});
+
+test('drop removes only the selected upcoming fixture and handles older saved sessions',()=>{
+  const s=setup();assign(s);
+  const [a,b]=live(s), current=structuredClone(s.matches);
+  s.nextTeams=a.teams;
+  dropFixture(s,'legacy');assert.deepEqual(fixtures(s),[]);
+  for(const m of [a,b,a])saveFixture(s,m.teams);
+  const [first,middle,last]=fixtures(s);
+  assert.match(matchList(s),new RegExp('data-action="drop-fixture" data-id="'+middle.id+'"'));
+  dropFixture(s,middle.id);
+  assert.throws(()=>dropFixture(s,a.id));
+  assert.deepEqual(s.matches,current);
+  assert.deepEqual(fixtures(JSON.parse(JSON.stringify(s))),[first,last]);
 });
