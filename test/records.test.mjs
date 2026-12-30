@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {session, addPlayers, arrive, correctResult, setResultVoided, counts} from '../dist/model.mjs';
+import {session, addPlayers, arrive, correctResult, setResultVoided, counts, today} from '../dist/model.mjs';
 import {contactOverview} from '../dist/encounters-ui.mjs';
-import {playerStats, playerTable, matrixTable, pairDetail, orderedGames, timeline, recordSections} from '../dist/records.mjs';
+import {playerStats, playerTable, sessionSummary, orderedGames, timeline, recordSections} from '../dist/records.mjs';
 
 function sample(){
   const s=session('복식 모임',2,'2026-12-30');
@@ -45,19 +45,37 @@ test('a player met in both roles counts once; absent players enter after arrival
   assert.match(contactOverview(s,a),/4 \/ 6명/);
 });
 
-test('matrix is symmetric, with separate partner and opponent counts and a blank diagonal',()=>{
-  const {s,a,b,f}=sample();
-  for(const [mode,label,n] of [['total','전체',2],['partner','파트너',1],['opponent','상대',1]]){
-    const html=matrixTable(s,mode);
-    assert.equal((html.match(/class="matrix-self"/g)||[]).length,6);
-    assert.equal((html.match(/data-action="record-pair"/g)||[]).length,30);
-    assert.ok(html.includes(`은미 · 민준, ${label} ${n}회`));
-    assert.ok(html.includes(`민준 · 은미, ${label} ${n}회`));
-    assert.ok(html.includes(`은미 · 지우, ${label} 0회`));
+test('only three sections are shown and filtering the log keeps the summary at session scope',()=>{
+  const {s,d}=sample();
+  s.date=today();
+  const page=recordSections(s,{...view,player:d});
+  assert.deepEqual([...page.matchAll(/<h2>([^<]+)/g)].map(m=>m[1].trim()),
+    ['오늘의 경기 요약','참가자별 경기 기록','시간순 경기 내역']);
+  assert.doesNotMatch(page,/매트릭스|matrix-mode|record-pair/);
+  assert.match(page,/총 경기<\/dt>\s*<dd>2<small>경기/);
+  assert.match(page,/record-count">1경기/);
+  s.date='2001-12-13';
+  assert.match(recordSections(s,view),/모임 경기 요약/);
+});
+
+test('summary uses arrived players, including those with zero games and those gone home',()=>{
+  const {s,late}=sample();
+  assert.deepEqual(sessionSummary(s),{games:2,participants:6,average:1.3,min:0,max:2,gap:2});
+  arrive(s,s.players.find(p=>p.id===late));
+  assert.deepEqual(sessionSummary(s),{games:2,participants:7,average:1.1,min:0,max:2,gap:2});
+  assert.deepEqual(sessionSummary(session('빈 모임',1,today())),{games:0,participants:0,average:0,min:0,max:0,gap:0});
+});
+
+test('18 doubles games with 9 players, one with 7 and one with 9, average 8 with a two-game gap',()=>{
+  const s=session('친목',2,today());
+  addPlayers(s,Array.from({length:9},(_,i)=>'선수'+i));
+  for(let i=0;i<18;i++){
+    const [a,b,c,d]=[0,1,2,3].map(j=>s.players[(i+j)%9].id);
+    s.matches.push({id:String(i),teams:[[a,b],[c,d]],status:'done'});
   }
-  assert.match(pairDetail(s,a,b),/파트너 1회 · 상대 1회/);
-  assert.match(pairDetail(s,a,f),/아직 함께 뛴/);
-  assert.equal(pairDetail(s,a,a),'');
+  assert.equal(sessionSummary(s).gap,0);
+  s.matches[0].teams[0][0]=s.players[4].id;
+  assert.deepEqual(sessionSummary(s),{games:18,participants:9,average:8,min:7,max:9,gap:2});
 });
 
 test('history is ordered by actual start, filters by player, and shows Korean time, duration and historical court name',()=>{
@@ -82,16 +100,17 @@ test('editing, voiding and restoring a past result update all views without touc
   assert.throws(()=>correctResult(s,'1',[[a,b],[c,b]]));
   correctResult(s,'1',[[a,f],[c,d]]);
   assert.equal(counts(s).get(f),1);
-  assert.match(matrixTable(s),/은미 · 지우, 전체 1회/);
+  assert.equal(playerStats(s).find(p=>p.id===f).met,3);
   assert.match(timeline(s,'first',f).html,/은미 · 지우/);
   setResultVoided(s,'1',true);
   assert.equal(timeline(s,'first',f).count,0);
   assert.match(timeline(s,'first',f).html,/취소한 기록 1경기/);
-  assert.match(matrixTable(s),/은미 · 지우, 전체 0회/);
+  assert.deepEqual(sessionSummary(s),{games:1,participants:6,average:0.7,min:0,max:1,gap:1});
   assert.equal(playerStats(s).find(p=>p.id===f).games,0);
   assert.throws(()=>setResultVoided(s,'3',true));
   assert.throws(()=>setResultVoided(s,'1',true));
   setResultVoided(s,'1',false);
+  assert.deepEqual(sessionSummary(s),{games:2,participants:6,average:1.3,min:1,max:2,gap:1});
   assert.equal(timeline(s,'first',f).count,1);
   assert.deepEqual(s.matches[2],live);
   assert.deepEqual(s.fixtures,queue);

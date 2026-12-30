@@ -2,7 +2,7 @@ import {participantGrid, dateChoices} from './club-board.mjs';
 import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
 import {modePicker, matchReport, encounterDiagram, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
-import {recordSections, playerTable, matrixTable, timeline, pairDetail} from './records.mjs';
+import {recordSections, playerTable, timeline} from './records.mjs';
 import {grades, gradeLabel, players, recordPlayers, correctResult, setResultVoided, eligiblePlayers, arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finishAndQueue, today, example} from './model.mjs';
 const $ = q => document.querySelector(q);
 const key = 'minton-lightning.v1';
@@ -158,8 +158,8 @@ function peopleRows(s){
  return all.map(p=>{const m=live(s).find(m=>ids(m).includes(p.id));return `<div class="person-row"><span class="avatar">${e(p.name.slice(-2))}</span><div class="person-name"><b>${e(p.name)}</b><small>${gradeLabel(p.grade)} · ${total.get(p.id)||0}게임</small></div><span class="pill ${m?'inplay':p.rest || p.expected?'rest':'wait'}">${m?e(m.courtName)+' 경기 중':p.expected?'도착 예정':p.rest?'휴식 중':'대기 중'}</span>${action('player','관리','small-btn','',p.id)}</div>`}).join('')
 }
 function history(s){
- if(recordView.session!==s.id)recordView={session:s.id,sort:'few',mode:'total',order:'first',player:''};
- return subHead(s,'경기 기록','<span class="record-scope">종료 경기 기준</span>')+recordSections(s,recordView);
+ if(recordView.session!==s.id)recordView={session:s.id,sort:'few',order:'first',player:''};
+ return subHead(s,'경기 기록','<span class="record-scope">종료 경기 기준</span>')+recordSections(s,recordView,icon);
 }
 function refreshTimeline(s){
  recordView.player=$('#record-filter').value;
@@ -267,12 +267,6 @@ document.addEventListener('click',ev=>{
  case 'record-person':
   modal('참가자별 만남 기록',`<div id="contacts" class="record-contact">${contactOverview(s,id)}</div>`);
   break;
- case 'matrix-mode':
-  recordView.mode=id;
-  for(const el of b.parentElement.querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));
-  $('#record-matrix').innerHTML=matrixTable(s,id);
-  break;
- case 'record-pair':modal('두 사람의 경기 기록',pairDetail(s,id,b.dataset.other));break;
  case 'edit-record':{
   const match=done(s).find(m=>m.id===id);
   if(match)manualDialog(match,'record');
