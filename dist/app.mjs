@@ -1,7 +1,7 @@
 import {participantGrid, dateChoices} from './club-board.mjs';
 import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
-import {modePicker, matchReport, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
+import {modePicker, matchReport, manualHistory, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
 import {grades, gradeLabel, players, eligiblePlayers, arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finishAndQueue, today, example} from './model.mjs';
 const $ = q => document.querySelector(q);
 const key = 'minton-lightning.v1';
@@ -197,13 +197,17 @@ function manualDialog(draft, editing){
    return label(title,`<select name="slot${i}" required><option value="">참가자 선택</option>${options}</select>`);
  });
  modal(editing?'대진 수정':'수동 대진 짜기',`<form data-form="manual" data-id="${e(editing?draft.id:'')}">
- ${fields.join('')}${submit(editing?'변경 저장':'대진 리스트에 추가')}</form>`);
+ ${fields.join('')}
+ <div id="manual-history" aria-live="polite"></div>
+ ${submit(editing?'변경 저장':'대진 리스트에 추가')}</form>`);
  syncManualSlots();
 }
 function syncManualSlots(){
  const slots=Array.from(document.querySelectorAll('[data-form="manual"] select[name^="slot"]'));
- const taken=new Set(slots.map(el=>el.value).filter(Boolean));
+ const selected=slots.map(el=>el.value);
+ const taken=new Set(selected.filter(Boolean));
  for(const slot of slots)for(const option of slot.options)option.disabled=Boolean(option.value && option.value!==slot.value && taken.has(option.value));
+ $('#manual-history').innerHTML=manualHistory(current(),[selected.slice(0,2),selected.slice(2)]);
 }
 function courtsDialog(){
  const s=current();
