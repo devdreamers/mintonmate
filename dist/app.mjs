@@ -1,5 +1,6 @@
 import {participantGrid, dateChoices, deletePlayerButton} from './club-board.mjs';
 import {vaultKey} from './vault.mjs';
+import {createShare,updateShare,stopShare,viewLink} from './sharing.mjs';
 import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
 import {modePicker, matchReport, encounterDiagram, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
@@ -35,7 +36,7 @@ const paths={
 };
 function icon(n,size=18){return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">${paths[n] || ''}</svg>`}
 const tabs={board:['grid','대진 보드'],people:['users','참가자'],history:['book','경기 기록']};
-let vault, db, saving=false;
+let vault, db, saving=false, viewing=false;
 let tab='board', search='', timer;
 let pendingPlan=null;
 let recordView={};
@@ -54,6 +55,7 @@ function move(t){location.hash=t;if(tab===t)render();}
 function render(){
   tab=Object.hasOwn(tabs,location.hash.slice(1))?location.hash.slice(1):'board';
   const s=current();
+  shareIndicator();
   if(!s)presenting=false;
   document.body.classList.toggle('presenting',presenting);
   if(!s){
@@ -70,7 +72,7 @@ function render(){
   $('#session-btn').innerHTML=icon('layers',16)+'모임 전환';
   const pages={board,people:roster,history};
   const content=pages[tab](s);
-  $('#app').innerHTML=content+`<footer><span>${icon('bolt',14)} 민턴번개</span><span>이 브라우저에 자동 저장</span></footer>`;
+  $('#app').innerHTML=content+`<footer><span>${icon('bolt',14)} 민턴번개</span><span>${viewing?'읽기 전용 · 5초마다 새로고침':'이 브라우저에 자동 저장'}</span></footer>`;
 }
 function applyDatabase(next){
   if(db.active!==next.active){
@@ -86,24 +88,44 @@ function applyDatabase(next){
   render();
 }
 async function change(fn,message,after){
+  if(viewing)return;
   if(saving){notify('저장 중이에요. 잠시 뒤 다시 시도해 주세요.');return}
   saving=true;
+  let created;
   try{
-    const next=structuredClone(db), s=next.sessions.find(x=>x.id===next.active);
-    const result=fn(s,next);
-    if(!await vault.save(next)){
+    const base=db, next=structuredClone(base), s=next.sessions.find(x=>x.id===next.active);
+    let result=fn(s,next);
+    if(result instanceof Promise)result=await result;
+    const previous=base.sessions.find(x=>x.id===s?.id);
+    if(s?.share && !previous.share)created=s.share;
+    // A stopped link must be gone before dropping the only local write key.
+    for(const old of base.sessions){
+      if(old.share && !next.sessions.some(x=>x.share?.room===old.share.room)){
+        await stopShare(old.share);
+        failedShares.delete(old.share.room);
+      }
+    }
+    const publish=s?.share && !created && next.sessions.includes(s) &&
+      JSON.stringify(previous)!==JSON.stringify(s);
+    if(publish)s.share.revision++;
+    if(base!==db || !await vault.save(next)){
       await refreshExternal();
       notify('다른 탭의 변경을 반영했어요. 다시 시도해 주세요.');
       return;
     }
+    created=null;
     applyDatabase(next);
+    if(publish)syncSharedMeeting(s);
     if(message)notify(typeof message==='function'?message(result):message);
     if(after)after();
   }catch(err){
     const x=$('#form-error');
     const text=err.name==='QuotaExceededError'?'저장 공간이 부족해요. 변경 사항은 저장되지 않았어요.':err.message;
     if($('#modal').open && x)x.textContent=text;else notify(text);
-  }finally{saving=false}
+  }finally{
+    if(created)await stopShare(created).catch(()=>{});
+    saving=false;
+  }
 }
 async function refreshExternal(){
   try{
@@ -111,7 +133,7 @@ async function refreshExternal(){
     if(updated)applyDatabase(updated);
   }catch{location.reload()}
 }
-window.addEventListener('storage',ev=>{if(ev.key===vaultKey||ev.key===null)refreshExternal()});
+window.addEventListener('storage',ev=>{if(!viewing && (ev.key===vaultKey||ev.key===null))refreshExternal()});
 function scrollToFixtures(){
   if(!presenting && location.hash==='#matches') requestAnimationFrame(()=>$('#matches')?.scrollIntoView());
 }
@@ -150,7 +172,7 @@ document.addEventListener('keydown',ev=>{
   if(ev.key==='Escape' && presenting){ev.preventDefault();closeDisplay()}
 });
 function hero(s){
-return `<section class="hero"><div class="hero-copy"><div class="hero-overline"><span class="mini-shuttle">${icon('bolt',14)}</span> 친목 복식 <i></i> ${s.demo?'예시 모임':'내 모임'}</div><h1>${e(s.name)}</h1><div class="hero-date">${icon('calendar',16)}${dateLabel(s.date)}<span>·</span> 자유 복식</div></div><img class="hero-art" src="shuttle-flight.png" alt=""></section>`}
+return `<section class="hero"><div class="hero-copy"><div class="hero-overline"><span class="mini-shuttle">${icon('bolt',14)}</span> 친목 복식 <i></i> ${viewing?'공유 모임':s.demo?'예시 모임':'내 모임'}</div><h1>${e(s.name)}</h1><div class="hero-date">${icon('calendar',16)}${dateLabel(s.date)}<span>·</span> 자유 복식</div></div><img class="hero-art" src="shuttle-flight.png" alt=""></section>`}
 function stats(s){
   const entries=[['users','참가자',players(s).length,'명','purple'],['court','사용 중인 코트',live(s).length,' / '+s.courts.length+'면','green'],['clock','대기 인원',waiting(s).length,'명','orange'],['done','완료 경기',done(s).length,'경기','blue']];
   return `<div class="stats">${entries.map(([ic,name,val,unit,color])=>`<div class="stat"><div class="stat-ic ${color}">${icon(ic,22)}</div><div><div class="stat-label">${name}</div><strong>${val}</strong><small>${unit}</small></div></div>`).join('')}</div>`
@@ -166,12 +188,12 @@ function board(s){
    (!s.courts.length?' · 코트를 등록해 주세요.':!canCreate?` · 복식까지 ${4-availablePlayers}명 더 필요해요.`:'');
  return `<div class="session-strip">${hero(s)}${stats(s)}</div>
  <section class="court-section court-deck"><div class="section-head"><h2>코트 현황 <small>${s.courts.length}</small></h2>
- <div class="board-actions"><a href="#matches" class="text-button">${icon('list',16)} 대진 리스트</a>${action('courts','코트 관리','text-button','sliders')}${action('enter-display','전체화면','small-btn','expand')}</div></div>
- <div class="courts">${s.courts.map((c,i)=>courtCard(s,c,i)).join('')||`<div class="empty">등록된 코트가 없어요.${action('courts','코트 등록','btn','plus')}</div>`}</div></section>
- <div class="club-columns"><section class="panel club-members"><div class="panel-head"><h2>참가자 현황 <small>${players(s).length}${s.capacity?' / '+s.capacity:''}</small></h2>${action('add','참가자 추가','text-button add-link','plus')}</div>
+ <div class="board-actions"><a href="#matches" class="text-button">${icon('list',16)} 대진 리스트</a>${viewing?'':action('courts','코트 관리','text-button','sliders')}${action('enter-display','전체화면','small-btn','expand')}</div></div>
+ <div class="courts">${s.courts.map((c,i)=>courtCard(s,c,i)).join('')||(viewing?'<div class="empty">등록된 코트가 없어요.</div>':`<div class="empty">등록된 코트가 없어요.${action('courts','코트 등록','btn','plus')}</div>`)}</div></section>
+ ${viewing?'':`<div class="club-columns"><section class="panel club-members"><div class="panel-head"><h2>참가자 현황 <small>${players(s).length}${s.capacity?' / '+s.capacity:''}</small></h2>${action('add','참가자 추가','text-button add-link','plus')}</div>
  <div id="board-members">${participantGrid(s,boardFilters)}</div></section>
  <aside class="panel next-matches"><div class="panel-head"><h2>대진 짜기</h2></div>
- ${modePicker(s)}${rotating?`<p class="help rotation-note">${rotationNote}</p>`:''}<button class="btn primary wide" data-action="assign" ${canCreate && (!rotating || eligible)?'':'disabled'}>${rotating?rotationRoundCount(s)+'회차 대진 만들기':'자동 대진 짜기'}</button><button class="btn wide manual-button" data-action="manual" ${canCreate?'':'disabled'}>수동 대진 짜기</button></aside></div>
+ ${modePicker(s)}${rotating?`<p class="help rotation-note">${rotationNote}</p>`:''}<button class="btn primary wide" data-action="assign" ${canCreate && (!rotating || eligible)?'':'disabled'}>${rotating?rotationRoundCount(s)+'회차 대진 만들기':'자동 대진 짜기'}</button><button class="btn wide manual-button" data-action="manual" ${canCreate?'':'disabled'}>수동 대진 짜기</button></aside></div>`}
  ${boardMatchList(s)}`;
 }
 function courtCard(s,c,index){
@@ -181,43 +203,44 @@ function courtCard(s,c,index){
  const canFill=!m && readyFixtures(s).length>0;
  const availability=rotating && !canFill?(fixtures(s).length?'선수 대기 중':'예정 대진 없음'):'복식 2 대 2';
  const tint=index%2?'teal':'indigo';
- return `<article class="court-card ${tint}"><div class="card-top"><h3><span class="court-color"></span>${e(c.name)}</h3><span class="status ${m?'active':''}">${m?'경기 중':'배정 대기'}</span></div><div class="playing-area ${m?'':'vacant'}"><div class="court-lines"><i></i><i></i></div>${m?team(m.teams[0],0)+'<span class="versus">VS</span>'+team(m.teams[1],1):'<div class="vacant-label">'+icon('court',27)+'<b>빈 코트</b></div>'}</div><div class="court-actions">${m?`<span>${icon('clock',14)} ${clock(m.start)} 시작</span><div>${action('finish','경기 종료','small-btn','',m.id)}${action('match-menu','<span class="sr">경기 옵션</span>','icon-btn','more',m.id)}</div>`:`<span>${availability}</span><button class="small-btn" data-action="fill-court" data-id="${e(c.id)}" ${canFill?'':'disabled'}>${rotating?'대기순 배정':'이 코트 배정'}</button>`}</div></article>`
+ return `<article class="court-card ${tint}"><div class="card-top"><h3><span class="court-color"></span>${e(c.name)}</h3><span class="status ${m?'active':''}">${m?'경기 중':'배정 대기'}</span></div><div class="playing-area ${m?'':'vacant'}"><div class="court-lines"><i></i><i></i></div>${m?team(m.teams[0],0)+'<span class="versus">VS</span>'+team(m.teams[1],1):'<div class="vacant-label">'+icon('court',27)+'<b>빈 코트</b></div>'}</div><div class="court-actions">${viewing?
+   (m?`<span>${icon('clock',14)} ${clock(m.start)} 시작</span>`:'<span>배정 대기</span>'):m?`<span>${icon('clock',14)} ${clock(m.start)} 시작</span><div>${action('finish','경기 종료','small-btn','',m.id)}${action('match-menu','<span class="sr">경기 옵션</span>','icon-btn','more',m.id)}</div>`:`<span>${availability}</span><button class="small-btn" data-action="fill-court" data-id="${e(c.id)}" ${canFill?'':'disabled'}>${rotating?'대기순 배정':'이 코트 배정'}</button>`}</div></article>`
 }
 
 function subHead(s,title,button){return `<div class="subhead"><div><p>${e(s.name)} · ${s.demo?'예시 모임':dateLabel(s.date)}</p><h1>${title}</h1></div>${button||''}</div>`}
 function boardMatchList(s){
  return `<section id="matches" class="board-fixtures"><div class="section-head"><h2>대진 리스트 <small>${fixtures(s).length}</small></h2>
  ${action('enter-display','전체화면','small-btn','expand')}</div>
- <div id="fixture-list">${matchList(s,fixturePlayer)}</div></section>`;
+ <div id="fixture-list">${matchList(s,fixturePlayer,viewing)}</div></section>`;
 }
 function refreshFixtures(){
- $('#fixture-list').innerHTML=matchList(current(),fixturePlayer);
+ $('#fixture-list').innerHTML=matchList(current(),fixturePlayer,viewing);
 }
 function roster(s){
- return subHead(s,'참가자',action('add','참가자 추가','btn primary','plus'))+`<div class="panel roster"><div class="list-top"><h2>참가 명단 <small>${players(s).length}</small></h2><label class="search">${icon('search',16)}<input id="search" type="search" value="${e(search)}" placeholder="이름 검색" aria-label="참가자 이름 검색"></label></div><div id="people-rows">${peopleRows(s)}</div></div>`
+ return subHead(s,'참가자',viewing?'':action('add','참가자 추가','btn primary','plus'))+`<div class="panel roster"><div class="list-top"><h2>참가 명단 <small>${players(s).length}</small></h2><label class="search">${icon('search',16)}<input id="search" type="search" value="${e(search)}" placeholder="이름 검색" aria-label="참가자 이름 검색"></label></div><div id="people-rows">${peopleRows(s)}</div></div>`
 }
 function peopleRows(s){
  const total=counts(s), all=s.players.filter(p=>p.name.toLowerCase().includes(search.toLowerCase()));
- if(!all.length)return '<div class="empty">'+(search?'검색한 이름이 없어요.':'참가자를 추가해 첫 대진을 준비하세요.')+'</div>';
+ if(!all.length)return '<div class="empty">'+(search?'검색한 이름이 없어요.':viewing?'등록된 참가자가 없어요.':'참가자를 추가해 첫 대진을 준비하세요.')+'</div>';
  const row=p=>{
    const m=live(s).find(m=>ids(m).includes(p.id));
    const status=p.left?'귀가':m?e(m.courtName)+' 경기 중':p.expected?'도착 예정':p.rest?'휴식 중':'대기 중';
    return `<div class="person-row"><span class="avatar">${e(p.name.slice(-2))}</span>
-     <div class="person-name"><b>${e(p.name)}</b><small>${gradeLabel(p.grade)} · ${total.get(p.id)||0}게임</small></div>
+     <div class="person-name"><b>${e(p.name)}</b><small>${e(gradeLabel(p.grade))} · ${total.get(p.id)||0}게임</small></div>
      <span class="pill ${m?'inplay':p.rest || p.expected || p.left?'rest':'wait'}">${status}</span>
-     ${p.left?'':action('player','관리','small-btn','',p.id)}${deletePlayerButton(p)}</div>`;
+     ${viewing || p.left?'':action('player','관리','small-btn','',p.id)}${viewing?'':deletePlayerButton(p)}</div>`;
  };
  const left=all.filter(p=>p.left);
  return all.filter(p=>!p.left).map(row).join('')+(left.length?`<details class="departed" ${search?'open':''}><summary>귀가한 참가자 ${left.length}명</summary>${left.map(row).join('')}</details>`:'');
 }
 function history(s){
  if(recordView.session!==s.id)recordView={session:s.id,sort:'few',order:'first',player:''};
- return subHead(s,'경기 기록','<div class="report-entry"><span class="record-scope">종료 경기 기준</span>'+action('report','모임 종료 리포트','btn primary','flag')+'</div>')+recordSections(s,recordView,icon);
+ return subHead(s,'경기 기록',viewing?'':'<div class="report-entry"><span class="record-scope">종료 경기 기준</span>'+action('report','모임 종료 리포트','btn primary','flag')+'</div>')+recordSections(s,recordView,icon,viewing);
 }
 function refreshTimeline(s){
  recordView.player=$('#record-filter').value;
  recordView.order=$('#record-order').value;
- const log=timeline(s,recordView.order,recordView.player);
+ const log=timeline(s,recordView.order,recordView.player,viewing);
  $('#record-timeline').innerHTML=log.html;
  $('#record-count').textContent=log.count+'경기';
 }
@@ -257,6 +280,105 @@ function sessions(){
  </div>`).join('')}</div>${action('new','새 모임 시작','btn primary wide','plus')}`);
 }
 
+const failedShares=new Set();
+let guestOffline=false;
+function shareIndicator(){
+ const s=current(), button=$('#share-btn');
+ $('#session-btn').hidden=viewing;
+ button.hidden=!s || viewing;
+ if(viewing){
+   $('#view-status').hidden=false;
+   $('#view-status').textContent=guestOffline?'연결 확인 중':'읽기 전용';
+ }else if(s){
+   const failed=failedShares.has(s.share?.room);
+   button.className='head-action'+(failed?' sync-error':s.share?' shared':'');
+   button.innerHTML=icon('share',16)+'<span>'+(failed?'전송 지연':s.share?'공유 중':'공유')+'</span>';
+ }
+}
+
+async function syncSharedMeeting(s){
+ const {room,revision}=s.share;
+ try{
+   await updateShare(s);
+   if(!db.sessions.some(x=>x.share?.room===room && x.share.revision===revision))return;
+   if(failedShares.delete(room))notify('공유 화면을 업데이트했어요.');
+ }catch{
+   if(!db.sessions.some(x=>x.share?.room===room && x.share.revision===revision))return;
+   if(!failedShares.has(room))notify('이 기기에만 저장됐어요. 공유 화면에 다시 전송할게요.');
+   failedShares.add(room);
+   setTimeout(()=>{
+     const latest=db.sessions.find(x=>x.share?.room===room);
+     if(latest && latest.share.revision===revision && failedShares.has(room))syncSharedMeeting(latest);
+   },15000);
+ }
+ shareIndicator();
+}
+
+function watchSharedMeeting(){
+ let checking=false;
+ const poll=async()=>{
+   if(checking || document.hidden)return;
+   checking=true;
+   try{
+     const next=await vault.refresh();
+     guestOffline=false;
+     if(next){
+       const active=document.activeElement;
+       const focused=active?.id, caret=focused==='search'?active.selectionStart:null;
+       const scroll=$('#record-players')?.scrollTop;
+       applyDatabase(next);
+       if(scroll && $('#record-players'))$('#record-players').scrollTop=scroll;
+       if(focused){
+         const control=document.getElementById(focused);
+         control?.focus({preventScroll:true});
+         if(caret!==null)control?.setSelectionRange(caret,caret);
+       }
+     }
+   }catch(error){
+     if(error.denied){document.body.hidden=true;location.reload();return}
+     if(!guestOffline)notify('연결이 끊겨 마지막으로 받은 내용을 표시해요.');
+     guestOffline=true;
+   }finally{checking=false}
+   shareIndicator();
+ };
+ setInterval(poll,5000);
+ document.addEventListener('visibilitychange',poll);
+ window.addEventListener('online',poll);
+}
+
+function sharingDialog(){
+ const s=current();
+ const intro=`<div class="share-summary"><strong>${e(s.name)}</strong><span>${dateLabel(s.date)} · 참가자 ${players(s).length}명</span></div>`;
+ if(!s.share){
+   modal('모임 공유',intro+`<p class="modal-copy">링크와 공유 비밀번호가 있는 사람은 이 모임의 코트, 예정 대진, 참가자 이름과 경기 기록을 볼 수 있어요. 수정과 삭제는 운영자만 할 수 있어요.</p>
+    <form data-form="share" method="post">
+     ${label('공유 비밀번호','<input name="secret" type="password" autocomplete="new-password" placeholder="로그인 비밀번호와 다르게 8자 이상" required minlength="8" maxlength="128">')}
+     ${label('공유 비밀번호 확인','<input name="repeat" type="password" autocomplete="new-password" placeholder="한 번 더 입력" required maxlength="128">')}
+     ${submit('공유 링크 만들기')}
+    </form>`);
+   return;
+ }
+ const failed=failedShares.has(s.share.room);
+ modal('모임 공유',intro+`<p class="modal-copy">${failed?'변경 사항 전송이 지연되고 있어요. 연결되면 자동으로 다시 전송해요.':'참가자에게 아래 링크와 공유 비밀번호를 따로 알려 주세요. 대진을 바꾸면 참가자 화면에도 자동으로 반영돼요.'}</p>
+   ${label('읽기 전용 링크',`<input id="share-url" value="${e(viewLink(s.share.room))}" readonly>`)}
+   ${action('copy-share','링크 복사','btn primary wide','copy')}
+   <p class="help share-hint" role="status" id="share-feedback">비밀번호를 바꾸려면 공유를 중지한 뒤 새 링크를 만드세요.</p>
+   ${action('stop-share-check','공유 중지','text-button danger')}
+   <p class="help share-hint">이 브라우저에서만 공유를 관리할 수 있어요. 사이트 데이터를 지우기 전에 공유를 중지해 주세요.</p>`);
+ $('#share-url').onclick=ev=>ev.target.select();
+}
+
+async function copyShare(){
+ const field=$('#share-url'), message=$('#share-feedback');
+ try{
+   await navigator.clipboard.writeText(field.value);
+   message.textContent='링크를 복사했어요. 비밀번호는 포함되지 않아요.';
+ }catch{
+   field.focus();field.select();
+   message.textContent='선택된 링크를 복사해 주세요.';
+ }
+}
+
 function confirmDeletion(id,meeting){
  const s=meeting?db.sessions.find(x=>x.id===id):current();
  const target=meeting?s:person(s,id);
@@ -274,7 +396,7 @@ function confirmDeletion(id,meeting){
  modal(meeting?'모임을 삭제할까요?':'참가자를 삭제할까요?',`
    <div class="deletion-summary"><strong>${e(target.name)}</strong>${meeting?'<span>'+dateLabel(s.date)+'</span>':''}
    ${summary?'<span>'+summary+'</span>':''}</div>
-   <p class="modal-copy">${note} 삭제 후에는 복구할 수 없어요.</p>
+   <p class="modal-copy">${note} ${meeting && s.share?'공유 링크도 중지돼요. ':''}삭제 후에는 복구할 수 없어요.</p>
    ${!meeting && !target.left?action('player','이름만 수정하기','text-button rename-link','edit',id):''}
    <div class="modal-actions clear-actions">${action(meeting?'sessions':'close','취소')}${action(meeting?'delete-session':'delete-player',meeting?'모임 삭제':'참가자 삭제','btn clear-confirm','',id)}</div>`);
 }
@@ -342,7 +464,15 @@ function playerDialog(id){
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-action]');if(!b || b.disabled)return;
  const a=b.dataset.action,id=b.dataset.id,s=current();
+ if(viewing && !['enter-display','exit-display','record-person','close'].includes(a))return;
  switch(a){
+ case 'copy-share':copyShare();break;
+ case 'share':sharingDialog();break;
+ case 'stop-share-check':
+  modal('공유를 중지할까요?',`<p class="modal-copy">이 링크로는 더 이상 모임을 볼 수 없어요. 이 기기의 모임과 기록은 그대로 남아요.</p>
+    <div class="modal-actions clear-actions">${action('share','취소')}${action('stop-share','공유 중지','btn clear-confirm')}</div>`);
+  break;
+ case 'stop-share':change(s=>{delete s.share},'공유를 중지했어요.');break;
  case 'report':openReport(s,modal,icon);break;
  case 'record-person':
   modal('참가자별 만남 기록',`<div id="contacts" class="record-contact">${contactOverview(s,id)}</div>`);
@@ -457,12 +587,32 @@ document.addEventListener('click',ev=>{
  case 'leave':change(s=>{if(live(s).some(m=>ids(m).includes(id)))throw Error('경기 중인 참가자예요.');person(s,id).left=true},'귀가 처리했어요.');break;
  }
 });
-$('#session-btn').onclick=()=>current()?sessions():newMeeting();
+$('#session-btn').onclick=()=>{if(!viewing)current()?sessions():newMeeting()};
+$('#share-btn').onclick=()=>{if(!viewing && current())sharingDialog()};
 const split=txt=>String(txt||'').split(/[,\n，]/);
 document.addEventListener('submit',ev=>{
- const f=ev.target;if(!f.dataset.form)return;ev.preventDefault();
+ const f=ev.target;if(!f.dataset.form)return;ev.preventDefault();if(viewing)return;
  const v=Object.fromEntries(new FormData(f));const name=(v.name||'').trim(), id=f.dataset.id;
  switch(f.dataset.form){
+ case 'share':{
+  if(v.secret!==v.repeat){$('#form-error').textContent='두 비밀번호가 일치하지 않아요.';break}
+  const button=f.querySelector('button[type="submit"]');
+  button.disabled=true;
+  button.textContent='공유 링크 만드는 중…';
+  return change(async s=>{
+    if(s.share)throw Error('이미 공유 중인 모임이에요.');
+    if(await vault.usesPassword(v.secret))throw Error('로그인 비밀번호와 다른 비밀번호를 입력해 주세요.');
+    if(!f.isConnected || !$('#modal').open)throw Error('공유를 취소했어요.');
+    s.share=await createShare(s,v.secret);
+    if(!f.isConnected || !$('#modal').open){
+      await stopShare(s.share);
+      throw Error('공유를 취소했어요.');
+    }
+  },null,sharingDialog).finally(()=>{
+    button.disabled=false;
+    button.textContent='공유 링크 만들기';
+  });
+ }
  case 'manual': {
   const teams=[[v.slot0,v.slot1],[v.slot2,v.slot3]];
   if(f.dataset.mode==='record'){change(s=>correctResult(s,id,teams),'경기 기록을 수정했어요.');break}
@@ -523,7 +673,10 @@ $('#modal').addEventListener('click',ev=>{if(ev.target!==$('#modal'))return;cons
 export function startBoard(store){
   vault=store;
   db=store.data;
+  viewing=Boolean(store.readOnly);
   render();
   scrollToFixtures();
+  if(viewing){watchSharedMeeting();return}
+  for(const s of db.sessions)if(s.share?.revision>1)syncSharedMeeting(s);
   return refreshExternal();
 }

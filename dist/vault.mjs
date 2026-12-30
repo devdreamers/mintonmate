@@ -4,12 +4,12 @@ export const vaultKey='minton-lightning.vault.v1';
 export const legacyKey='minton-lightning.v1';
 const encoder=new TextEncoder();
 const random=n=>crypto.getRandomValues(new Uint8Array(n));
-function encode(bytes){
+export function encode(bytes){
   let binary='';
   for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
   return btoa(binary);
 }
-const decode=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+export const decode=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
 
 async function derive(password,salt){
   const material=await crypto.subtle.importKey('raw',encoder.encode(password),'PBKDF2',false,['deriveKey']);
@@ -65,6 +65,11 @@ export async function unlockBoard(storage,password,create,initial){
   }
   return {
     data,
+    async usesPassword(candidate){
+      const alternative=await derive(candidate,salt);
+      try{await decrypt(snapshot,alternative);return true}
+      catch{return false}
+    },
     async save(next){
       const expected=snapshot;
       const secured=await encrypt(next,key,salt);

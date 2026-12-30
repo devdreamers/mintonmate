@@ -212,21 +212,21 @@ export function gameList(matches,action){
   </li>`).join('')}</ol>`;
 }
 
-export function timeline(s,order,player){
+export function timeline(s,order,player,readOnly=false){
   const matches=orderedGames(s,order,player);
-  const removed=s.matches.filter(m=>m.status==='void' && (!player||ids(m).includes(player)));
+  const removed=readOnly?[]:s.matches.filter(m=>m.status==='void' && (!player||ids(m).includes(player)));
   const empty=player?'이 참가자가 완료한 경기가 없어요.':'아직 완료된 경기가 없어요. 코트에서 경기를 종료하면 기록이 쌓여요.';
-  const html=`${matches.length?gameList(gameDetails(s,matches),'edit-record'):`<p class="empty">${empty}</p>`}
+  const html=`${matches.length?gameList(gameDetails(s,matches),readOnly?null:'edit-record'):`<p class="empty">${empty}</p>`}
     ${removed.length?`<details class="removed-results"><summary>취소한 기록 ${removed.length}경기</summary>${gameList(gameDetails(s,removed),'restore-record')}</details>`:''}`;
   return {html,count:matches.length};
 }
 
 const option=(value,name,selected)=>`<option value="${e(value)}"${selected===value?' selected':''}>${e(name)}</option>`;
-export function recordSections(s,view,icon=()=>''){
+export function recordSections(s,view,icon=()=>'',readOnly=false){
   const games=counts(s);
   const roster=recordPlayers(s).sort(compareName);
   const person=roster.some(p=>p.id===view.player)?view.player:'';
-  const log=timeline(s,view.order,person);
+  const log=timeline(s,view.order,person,readOnly);
   return `<div class="records">
     ${summaryPanel(sessionSummary(s,games),s.date===today(),icon)}
     <section class="panel record-players">

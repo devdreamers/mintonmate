@@ -3,5 +3,8 @@
   "framework": null,
   "installCommand": "",
   "buildCommand": "",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/api/shared-board", "destination": "https://minton-lightning-courtboard.snug-ox-2605.chatgpt.site/api/shared-board" }
+  ]
 }

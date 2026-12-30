@@ -16,8 +16,9 @@ export function gameDisplay(s){
   return `<div class="game-display">${section('현재 경기 중','current',live(s),'진행 중인 경기가 없어요.')}${section('대진 예정','future',fixtures(s),'예정된 대진이 없어요.')}</div>`;
 }
 
-export function matchList(s,selected=''){
+export function matchList(s,selected='',readOnly=false){
   const list=fixtures(s);
+  if(!list.length && readOnly)return '<div class="panel empty">예정된 대진이 없어요.</div>';
   if(!list.length) return '<div class="panel empty">아직 만든 대진이 없어요. 위에서 자동 또는 수동으로 첫 대진을 만들어 주세요.</div>';
   const ready=new Set(readyFixtures(s).map(m=>m.id));
   const court=freeCourts(s)[0];
@@ -25,17 +26,17 @@ export function matchList(s,selected=''){
   const player=s.players.find(p=>p.id===selected);
   const controls=`<div class="fixtures-controls">
     <label>참가자 <select id="fixture-player"><option value="">전체 참가자</option>${s.players.map(p=>`<option value="${e(p.id)}" ${p===player?'selected':''}>${e(p.name)}</option>`).join('')}</select></label>
-    <button type="button" class="small-btn clear-fixtures" data-action="clear-fixtures" aria-haspopup="dialog">전체 지우기</button>
+    ${readOnly?'':'<button type="button" class="small-btn clear-fixtures" data-action="clear-fixtures" aria-haspopup="dialog">전체 지우기</button>'}
   </div>`;
   const rows=list.map((m,i)=>{
     if(player && !m.teams.flat().includes(player.id)) return '';
     const available=ready.has(m.id);
     const sides=m.teams.map((team,j)=>`<div class="lineup-side"><small>${j?'B팀':'A팀'}</small><strong>${teamLabel(s,team)}</strong></div>`);
-    return `<article class="lineup-card" id="fixture-${e(m.id)}"><h4><span>${e(fixtureLabel(m,i))}</span><span class="fixture-tools"><button class="small-btn" data-action="revise" data-id="${e(m.id)}">대진 수정</button>
-      <button type="button" class="small-btn fixture-drop" data-action="drop-fixture" data-id="${e(m.id)}" title="예정 대진 취소" aria-label="${e(fixtureLabel(m,i))} 취소">×</button></span></h4>
+    return `<article class="lineup-card" id="fixture-${e(m.id)}"><h4><span>${e(fixtureLabel(m,i))}</span>${readOnly?'':`<span class="fixture-tools"><button class="small-btn" data-action="revise" data-id="${e(m.id)}">대진 수정</button>
+      <button type="button" class="small-btn fixture-drop" data-action="drop-fixture" data-id="${e(m.id)}" title="예정 대진 취소" aria-label="${e(fixtureLabel(m,i))} 취소">×</button></span>`} </h4>
       <div class="lineup-pair">${sides[0]}<i>VS</i>${sides[1]}</div>
       <div class="fixture-actions"><span class="fixture-state ${available && court?'ready':''}">${m.id===priority?'대기순 우선':available?(court?'배정 가능':'코트 대기'):'선수 대기'}</span>
-      <button class="small-btn" data-action="start-fixture" data-id="${e(m.id)}" ${available && court?'':'disabled'}>경기 시작</button></div></article>`;
+      ${readOnly?'':`<button class="small-btn" data-action="start-fixture"  data-id="${e(m.id)}" ${available && court?'':'disabled'}>경기 시작</button>`}</div></article>`;
   }).join('');
   return `<section class="panel fixtures">${controls}<div class="lineup-grid">${rows||'<p>이 참가자의 예정 경기가 없어요.</p>'}</div></section>`;
 }
