@@ -1,7 +1,7 @@
 import {participantGrid, dateChoices} from './club-board.mjs';
 import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
-import {modePicker, matchReport, manualHistory, encounterDiagram, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
+import {modePicker, matchReport, encounterDiagram, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
 import {grades, gradeLabel, players, eligiblePlayers, arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finishAndQueue, today, example} from './model.mjs';
 const $ = q => document.querySelector(q);
 const key = 'minton-lightning.v1';
@@ -135,7 +135,7 @@ function courtCard(s,c,index){
  const rotating=s.mode==='rotation';
  const canFill=!m && (rotating?fixtures(s).length>0 && waiting(s).length>=4:readyFixtures(s).length>0);
  const tint=index%2?'teal':'indigo';
- return `<article class="court-card ${tint}"><div class="card-top"><h3><span class="court-color"></span>${e(c.name)}</h3><span class="status ${m?'active':''}">${m?'경기 중':'배정 대기'}</span></div><div class="playing-area ${m?'':'vacant'}"><div class="court-lines"><i></i><i></i></div>${m?team(m.teams[0],0)+'<span class="versus">VS</span>'+team(m.teams[1],1):'<div class="vacant-label">'+icon('court',27)+'<b>빈 코트</b></div>'}</div>${m?action('encounters','이전 만남 기록','text-button court-history','users',m.id):''}<div class="court-actions">${m?`<span>${icon('clock',14)} ${clock(m.start)} 시작</span><div>${action('finish','경기 종료','small-btn','',m.id)}${action('match-menu','<span class="sr">경기 옵션</span>','icon-btn','more',m.id)}</div>`:`<span>복식 2 대 2</span><button class="small-btn" data-action="fill-court" data-id="${e(c.id)}" ${canFill?'':'disabled'}>${rotating?'대기순 배정':'이 코트 배정'}</button>`}</div></article>`
+ return `<article class="court-card ${tint}"><div class="card-top"><h3><span class="court-color"></span>${e(c.name)}</h3><span class="status ${m?'active':''}">${m?'경기 중':'배정 대기'}</span></div><div class="playing-area ${m?'':'vacant'}"><div class="court-lines"><i></i><i></i></div>${m?team(m.teams[0],0)+'<span class="versus">VS</span>'+team(m.teams[1],1):'<div class="vacant-label">'+icon('court',27)+'<b>빈 코트</b></div>'}</div><div class="court-actions">${m?`<span>${icon('clock',14)} ${clock(m.start)} 시작</span><div>${action('finish','경기 종료','small-btn','',m.id)}${action('match-menu','<span class="sr">경기 옵션</span>','icon-btn','more',m.id)}</div>`:`<span>복식 2 대 2</span><button class="small-btn" data-action="fill-court" data-id="${e(c.id)}" ${canFill?'':'disabled'}>${rotating?'대기순 배정':'이 코트 배정'}</button>`}</div></article>`
 }
 
 function subHead(s,title,button){return `<div class="subhead"><div><p>${e(s.name)} · ${s.demo?'예시 모임':dateLabel(s.date)}</p><h1>${title}</h1></div>${button||''}</div>`}
@@ -196,22 +196,26 @@ function manualDialog(draft, editing){
  const busy=new Set(live(s).flatMap(ids));
  if(queue.length<4){notify('출전 가능한 참가자 네 명이 필요해요.');return}
  const slots=['A팀 첫 번째','A팀 두 번째','B팀 첫 번째','B팀 두 번째'];
+ const selected=draft?.teams.flat() ?? [];
+ const choices=queue.map(p=>{
+   const playing=busy.has(p.id);
+   const grade=p.grade && p.grade!=='미지정' ? ' · '+gradeLabel(p.grade) : '';
+   const name=e(p.name+grade);
+   return {id:p.id,text:`${playing?'🔴':'🟢'} ${name}`,description:`${name}, ${playing?'게임 중':'대기 중'}`};
+ });
  const fields=slots.map((title,i)=>{
-   const options=queue.map(p=>`<option value="${e(p.id)}" ${draft?.teams.flat()[i]===p.id?'selected':''}>${e(p.name)} · ${gradeLabel(p.grade)} · ${busy.has(p.id)?'경기 중':'대기 중'}</option>`).join('');
+   const options=choices.map(({id,text,description})=>`<option value="${e(id)}" aria-label="${description}"${selected[i]===id?' selected':''}>${text}</option>`).join('');
    return label(title,`<select name="slot${i}" required><option value="">참가자 선택</option>${options}</select>`);
  });
  modal(editing?'대진 수정':'수동 대진 짜기',`<form data-form="manual" data-id="${e(editing?draft.id:'')}">
  ${fields.join('')}
- <div id="manual-history" aria-live="polite"></div>
  ${submit(editing?'변경 저장':'대진 리스트에 추가')}</form>`);
  syncManualSlots();
 }
 function syncManualSlots(){
  const slots=Array.from(document.querySelectorAll('[data-form="manual"] select[name^="slot"]'));
- const selected=slots.map(el=>el.value);
- const taken=new Set(selected.filter(Boolean));
+ const taken=new Set(slots.map(el=>el.value).filter(Boolean));
  for(const slot of slots)for(const option of slot.options)option.disabled=Boolean(option.value && option.value!==slot.value && taken.has(option.value));
- $('#manual-history').innerHTML=manualHistory(current(),[selected.slice(0,2),selected.slice(2)]);
 }
 function reviewFixture(teams){
  pendingPlan={base:db,teams};
@@ -313,11 +317,6 @@ document.addEventListener('click',ev=>{
  }
  case 'fill-court':change(s=>fillNextCourt(s,id),'빈 코트에 배정했어요.');break;
  case 'start-fixture':change(s=>startFixture(s,id),'빈 코트에서 경기를 시작했어요.');break;
- case 'encounters':{
-  const match=live(s).find(m=>m.id===id);
-  if(match)modal('코트 만남 기록',matchReport(s,[match]));
-  break;
- }
  case 'finish':{
   const m=live(s).find(m=>m.id===id);if(!m)return;
   modal('경기를 종료할까요?',`<p class="modal-copy"><b>${e(m.courtName)}</b> 경기를 기록하고 네 명을 대기 명단으로 돌려보내요.</p><div class="recap">${m.teams.map(t=>t.map(i=>e(person(s,i).name)).join(' · ')).join(' <em>VS</em> ')}</div>${action('end','경기 종료','btn primary wide','done',id)}`);break;

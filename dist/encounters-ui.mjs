@@ -15,26 +15,6 @@ export function modePicker(s) {
   return `<div class="mode-picker"><label for="match-mode">대진 옵션</label><select id="match-mode">${options}</select><p>${modeNotes[mode]}${mode==='rotation'?'':' 경기 수가 적은 사람이 우선이에요.'}</p>${rounds}</div>`;
 }
 
-export function manualHistory(s,teams){
-  const pairs=teamPairs(teams).filter(({a,b})=>a && b && a!==b);
-  if(!pairs.length)return '';
-  const names=new Map(s.players.map(p=>[p.id,escapeHtml(p.name)]));
-  const lookup=encounterLog(s.matches);
-  const rows=pairs.map(({a,b,role})=>{
-    const {total,partner,opponent}=lookup(a,b);
-    const separator=role==='partner'?'·':'vs';
-    return `<tr>
-      <th scope="row">${names.get(a)} <span>${separator}</span> ${names.get(b)}</th>
-      <td><strong>${total}회</strong></td><td>${partner}회</td><td>${opponent}회</td>
-    </tr>`;
-  });
-  return `<table class="pairs-table manual-pairs">
-    <caption>이전 만남 기록 <span>이번 모임에서 끝난 경기 기준</span></caption>
-    <thead><tr><th scope="col">선수 조합</th><th scope="col">합계</th><th scope="col">파트너</th><th scope="col">상대</th></tr></thead>
-    <tbody>${rows.join('')}</tbody>
-  </table>`;
-}
-
 // Slots 0 and 1 are the top row (A), 2 and 3 the bottom row (B).
 export function encounterDiagram(s,teams) {
   const ids=teams.flat();

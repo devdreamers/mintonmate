@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {session, addPlayers, propose, startPlan, assign, finish, counts, live, waiting, ids, saveFixture} from '../dist/model.mjs';
 import {encounterLog, modeOf, teamPairs} from '../dist/matching.mjs';
-import {matchReport, manualHistory, encounterDiagram, contactOverview} from '../dist/encounters-ui.mjs';
+import {matchReport, encounterDiagram, contactOverview} from '../dist/encounters-ui.mjs';
 
 function setup(n,courts,mode) {
   const s=session('친목',courts,'2026-12-13');
@@ -46,26 +46,6 @@ test('same court counts both sides exactly once, and only completed matches',()=
   assert.deepEqual(lookup('b','a'),{partner:1,opponent:1,total:2});
   assert.deepEqual(lookup('d','a'),{partner:0,opponent:2,total:2});
   assert.equal(lookup('a','new').total,0);
-});
-test('manual preview shows only selected pairs and their completed games before saving',()=>{
-  const s=setup(5,1), [a,b,c,d,e]=s.players.map(p=>p.id);
-  s.players[0].name='<지우>';
-  const teams=[[a,b],[c,d]];
-  s.matches=[{status:'done',teams},{status:'done',teams:[[a,c],[b,d]]},{status:'live',teams}];
-  saveFixture(s,teams);
-  const before=JSON.stringify(s);
-  const rows=selection=>Array.from(manualHistory(s,selection).matchAll(/<tr>\s*<th scope="row">[\s\S]*?<\/tr>/g),
-    ([row])=>row.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());
-  assert.equal(manualHistory(s,[['',''],['',a]]),'');
-  assert.deepEqual(rows([[b,''],['',a]]),['선수2 vs &lt;지우&gt; 2회 1회 1회']);
-  assert.equal(rows([[a,b],[c,'']]).length,3);
-  assert.equal(rows(teams).length,6);
-  assert.ok(rows(teams).includes('&lt;지우&gt; · 선수2 2회 1회 1회'));
-  assert.ok(rows(teams).includes('&lt;지우&gt; vs 선수4 2회 0회 2회'));
-  const changed=rows([[a,b],[c,e]]);
-  assert.ok(changed.includes('선수3 · 선수5 0회 0회 0회'));
-  assert.ok(changed.every(row=>!row.includes('선수4')));
-  assert.equal(JSON.stringify(s),before);
 });
 test('registration diagram maps each line to the correct two players and counts only completed games',()=>{
   const s=setup(6,2), [a,b,c,d,e,f]=s.players.map(p=>p.id);

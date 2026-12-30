@@ -19,7 +19,6 @@ dialog{width:min(440px,calc(100vw - 30px));padding:0;border:1px solid #e2deed;bo
 .mode-picker{margin-top:14px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 14px}
 .mode-picker label{font-weight:700;font-size:.94rem}.mode-picker p,.contact-head p{color:var(--muted);font-size:.87rem}.mode-picker p{grid-column:1/-1}
 .mode-picker select,.contacts select{justify-self:start;border:1px solid #d5d1e2;border-radius:7px;padding:7px 30px 7px 10px;font-size:.92rem;max-width:100%;appearance:none;background:#fff linear-gradient(45deg,transparent 50%,#777387 50%) calc(100% - 16px) 53%/5px 5px no-repeat;background-image:linear-gradient(45deg,transparent 50%,#777387 50%),linear-gradient(135deg,#777387 50%,transparent 50%);background-position:calc(100% - 16px) 53%,calc(100% - 11px) 53%;background-size:5px 5px;background-repeat:no-repeat}
-.court-history{margin:7px 0 0;color:var(--purple);font-size:.84rem}
 .proposal-court{margin:13px 0;padding:13px;border:1px solid var(--line);border-radius:12px}
 .proposal-court h3{font-size:1rem;margin-bottom:7px}.proposal-court .recap{margin-bottom:9px;padding:9px}
 .proposal-court details summary,.contact-list summary{cursor:pointer;font-size:.89rem;color:#504480}
@@ -127,6 +126,7 @@ body.presenting #app{max-width:none;margin:0;padding:clamp(18px,3vw,50px);outlin
 }
 form[data-form="manual"]{
   display:grid;
+  container-type:inline-size;
   grid-template-columns:repeat(2,minmax(0,1fr));
   gap:18px 12px;
 }
@@ -138,33 +138,24 @@ form[data-form="manual"] .field{
 }
 form[data-form="manual"] select{
   height:44px;
-  padding:0 28px 0 10px;
+  padding:0 22px 0 7px;
+  background-position:calc(100% - 12px) 53%,calc(100% - 7px) 53%;
   font-size:1rem;
   text-overflow:ellipsis;
+}
+@container (max-width:299px){
+  form[data-form="manual"] .field{
+    grid-column:1/-1;
+    grid-template-columns:5rem minmax(0,1fr);
+    grid-template-rows:auto;
+    align-items:center;
+  }
 }
 form[data-form="manual"] button[type="submit"]{
   grid-column:1/-1;
   min-height:44px;
   margin:0;
 }
-#manual-history{grid-column:1/-1;min-width:0;container-type:inline-size}
-#manual-history:empty{display:none}
-.manual-pairs{margin:0;table-layout:fixed}
-.manual-pairs caption{text-align:left;font-size:1rem;font-weight:700;padding-bottom:8px}
-.manual-pairs caption span{display:inline-block;color:var(--muted);font-size:.81rem;font-weight:500;margin-left:4px}
-.manual-pairs thead th:not(:first-child){width:3rem}
-.manual-pairs thead th:nth-child(3){width:3.5rem}
-.manual-pairs th,.manual-pairs td{padding:6px 3px;overflow-wrap:anywhere}
-.manual-pairs tbody th{word-break:keep-all}
-.manual-pairs tbody th span{font-size:.81rem;color:var(--muted)}
-.manual-pairs strong{color:#5742ba}
-@container (max-width:270px){
-  .manual-pairs caption span{display:block;margin:2px 0 0}
-  .manual-pairs thead th:not(:first-child){width:2.25rem}
-  .manual-pairs thead th:nth-child(3){width:2.875rem}
-  .manual-pairs th,.manual-pairs td{font-size:.81rem;padding:5px 2px}
-}
-
 /* The four opponent lines run between the centers of the player columns. */
 #modal-inner:has(.pair-review) .modal-head{margin-bottom:5px}
 .pair-review{container-type:inline-size;--wire:#b5b8cc;--accent:#5945ce}

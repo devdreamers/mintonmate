@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {session,addPlayers,assign,finish,live,saveFixture} from '../dist/model.mjs';
+import {session,addPlayers,assign,finish,live,waiting,saveFixture} from '../dist/model.mjs';
 import {gameDisplay,matchList} from '../dist/match-list.mjs';
 
 test('display only contains current games and explicitly saved fixtures',()=>{
@@ -70,18 +70,48 @@ test('home and legacy link embed the list; display mode enters, updates and exit
   assert.deepEqual([requests,exits],[1,1]);
   assert.match(app.innerHTML,/id="fixture-list"/);
 
-  // Confirming bulk removal must clear the whole queue even with a player filter.
   const modal=element('#modal');
   modal.showModal=()=>{modal.open=true};
   modal.close=()=>{modal.open=false};
   element('#toast').classList={add(){},remove(){}};
   assign(meeting);
   for(const m of live(meeting))saveFixture(meeting,m.teams);
+  const [ungraded,graded]=waiting(meeting);
+  ungraded.grade='미지정';
+  graded.grade='C';
+  const playing=meeting.players.find(p=>p.id===live(meeting)[0].teams[0][0]);
+  playing.grade='미지정';
   const other=session('다른 모임',1,'2026-12-14');
   addPlayers(other,['A','B','C','D']);
   other.nextTeams=[other.players.slice(0,2).map(p=>p.id),other.players.slice(2).map(p=>p.id)];
   db.sessions.push(other);
   data.set(key,JSON.stringify(db));winEvents.get('storage')({key});
+
+  // Keep encounter counts in the registration diagram, off the court and player controls.
+  assert.doesNotMatch(app.innerHTML,/이전 만남 기록/);
+  const inner=element('#modal-inner');
+  const slots=meeting.players.slice(0,4).map(({id})=>({
+    value:id, options:meeting.players.map(p=>({value:p.id}))
+  }));
+  doc.querySelectorAll=()=>slots;
+  click('assign');
+  click('review-plan');
+  assert.equal((inner.innerHTML.match(/data-action="inspect-pair"/g)||[]).length,6);
+  click('adjust-plan');
+  assert.equal((inner.innerHTML.match(/<select name="slot/g)||[]).length,4);
+  assert.match(inner.innerHTML,/대진 리스트에 추가/);
+  assert.doesNotMatch(inner.innerHTML,/이전 만남 기록|<table|manual-history/);
+  assert.doesNotMatch(inner.innerHTML,/급수 미지정/);
+  assert.ok(inner.innerHTML.includes(`>🟢 ${ungraded.name}</option>`));
+  assert.ok(inner.innerHTML.includes(`>🟢 ${graded.name} · C조</option>`));
+  assert.ok(inner.innerHTML.includes(`>🔴 ${playing.name}</option>`));
+  assert.ok(inner.innerHTML.includes(`aria-label="${playing.name}, 게임 중"`));
+  assert.equal(slots[0].options[0].disabled,false);
+  assert.equal(slots[0].options[1].disabled,true);
+  click('close');
+  assert.deepEqual(JSON.parse(data.get(key)),db);
+
+  // Confirming bulk removal must clear the whole queue even with a player filter.
   const selected=live(meeting)[0].teams[0][0];
   docEvents.get('change')({target:{id:'fixture-player',value:selected}});
   assert.match(element('#fixture-list').innerHTML,/data-action="clear-fixtures"/);
