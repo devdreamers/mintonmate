@@ -113,3 +113,8 @@ body.presenting #app{max-width:none;margin:0;padding:clamp(18px,3vw,50px);outlin
 .checkin-page .panel{padding:26px}.checkin-page h1{margin:8px 0 22px}
 .checkin-page #feedback{margin-top:16px}.checkin-page #meeting{margin-top:12px}
 .attendance-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+
+.next-matches .mode-picker{grid-template-columns:minmax(0,1fr);gap:.4rem}
+.next-matches .mode-picker select{width:100%;min-width:0}
+.mode-picker p,.rotation-note,.rotation-rest{white-space:normal;overflow-wrap:anywhere;line-height:1.55}
+.next-matches .rotation-note{margin:0 15px 12px}

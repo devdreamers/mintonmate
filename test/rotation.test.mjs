@@ -11,7 +11,7 @@ function setup(){
   assert.equal(new Set(initial.plan.flatMap(ids)).size,8);
   for(const m of initial.plan)saveFixture(s,m.teams);
   for(const m of fixtures(s))startFixture(s,m.id);
-  assert.equal(waiting(s)[0].id,initial.bench);
+  assert.deepEqual(initial.bench,[waiting(s)[0].id]);
   return s;
 }
 
@@ -52,8 +52,25 @@ test('honors existing saved games, roster changes and other draw modes',()=>{
   assert.equal(finishAndQueue(s,m.id),0);
   assert.equal(fixtures(s).length,1);
   waiting(s)[0].rest=true;
-  assert.throws(()=>automaticPlan(s),/9명/);
-  assert.equal(finishAndQueue(s,live(s)[0].id),0);
+  assert.deepEqual(automaticPlan(s).plan,[]);
+  assert.ok(finishAndQueue(s,live(s)[0].id)>0);
   s.mode='social';
   assert.equal(automaticPlan(s).plan.length,1);
+});
+
+test('rotation uses the available roster and courts, including full games with no sitter',()=>{
+  for(const [n,courts] of [[4,1],[5,3],[8,2],[10,2],[12,2],[17,2],[19,4]]){
+    const s=session('정모',courts,'2026-12-30');
+    s.mode='rotation';
+    addPlayers(s,Array.from({length:n},(_,i)=>String(i)));
+    const {plan,bench}=automaticPlan(s);
+    assert.equal(plan.length,Math.min(Math.floor(n/4),courts));
+    assert.equal(new Set([...bench,...plan.flatMap(ids)]).size,n);
+    assert.equal(bench.length,n-4*plan.length);
+    for(const m of plan)saveFixture(s,m.teams);
+    for(const m of fixtures(s))startFixture(s,m.id);
+    finishAndQueue(s,live(s)[0].id);
+    const next=ids(fixtures(s)[0]);
+    assert.equal(next.filter(id=>bench.includes(id)).length,Math.min(4,bench.length));
+  }
 });

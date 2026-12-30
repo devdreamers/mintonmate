@@ -112,10 +112,14 @@ function stats(s){
   return `<div class="stats">${entries.map(([ic,name,val,unit,color])=>`<div class="stat"><div class="stat-ic ${color}">${icon(ic,22)}</div><div><div class="stat-label">${name}</div><strong>${val}</strong><small>${unit}</small></div></div>`).join('')}</div>`
 }
 function board(s){
- const canCreate=players(s).filter(p=>!p.rest).length>=4;
+ const availablePlayers=players(s).filter(p=>!p.rest).length;
+ const canCreate=availablePlayers>=4;
  const rotating=s.mode==='rotation', eligible=rotationEligible(s);
- const bench=rotating && eligible && live(s).length===2?waiting(s)[0]:null;
- const rotationNote=rotating && !eligible?'출전 가능한 참가자 9명과 코트 2면이 필요해요.':bench?'이번 휴식 · '+e(bench.name):'';
+ const idle=waiting(s);
+ const showBench=rotating && live(s).length && idle.length && (!freeCourts(s).length || idle.length<4);
+ const rotationNote=showBench?'이번 대기 · '+idle.map(p=>e(p.name)).join(' · '):
+   `출전 가능 ${availablePlayers}명 · 등록 코트 ${s.courts.length}면`+
+   (!s.courts.length?' · 코트를 등록해 주세요.':!canCreate?` · 복식까지 ${4-availablePlayers}명 더 필요해요.`:'');
  return `<div class="session-strip">${hero(s)}${stats(s)}</div>
  <section class="court-section court-deck"><div class="section-head"><h2>코트 현황 <small>${s.courts.length}</small></h2>
  <div class="board-actions"><a href="#matches" class="text-button">${icon('list',16)} 대진 리스트</a>${action('courts','코트 관리','text-button','sliders')}${action('enter-display','전체화면','small-btn','expand')}</div></div>
@@ -123,7 +127,7 @@ function board(s){
  <div class="club-columns"><section class="panel club-members"><div class="panel-head"><h2>참가자 현황 <small>${players(s).length}${s.capacity?' / '+s.capacity:''}</small></h2><div class="attendance-actions">${action('attendance','출석 체크'+(s.checkinToken?' · '+s.players.filter(p=>p.checkinId).length+'명':''),'small-btn','users')}${action('add','참가자 추가','text-button add-link','plus')}</div></div>
  <p id="attendance-sync" role="status">${s.checkinPending?'명단 반영 대기 '+s.checkinPending+'명':''}</p><div id="board-members">${participantGrid(s,boardFilters)}</div></section>
  <aside class="panel next-matches"><div class="panel-head"><h2>대진 짜기</h2></div>
- ${modePicker(s)}${rotationNote?`<p class="help">${rotationNote}</p>`:''}<button class="btn primary wide" data-action="assign" ${canCreate && (!rotating || eligible && freeCourts(s).length)?'':'disabled'}>자동 대진 짜기</button><button class="btn wide manual-button" data-action="manual" ${canCreate?'':'disabled'}>수동 대진 짜기</button></aside></div>
+ ${modePicker(s)}${rotating?`<p class="help rotation-note">${rotationNote}</p>`:''}<button class="btn primary wide" data-action="assign" ${canCreate && (!rotating || eligible && freeCourts(s).length && idle.length>=4)?'':'disabled'}>자동 대진 짜기</button><button class="btn wide manual-button" data-action="manual" ${canCreate?'':'disabled'}>수동 대진 짜기</button></aside></div>
  ${boardMatchList(s)}`;
 }
 function courtCard(s,c,index){
@@ -247,7 +251,7 @@ document.addEventListener('click',ev=>{
     const {plan,bench}=automaticPlan(s);
     if(!plan.length){notify('대진 리스트에서 준비된 경기를 시작해 주세요.');break}
     pendingPlan={base:db,plan};
-    const rest=bench?`<p>이번 휴식 · <b>${e(person(s,bench).name)}</b></p>`:'';
+    const rest=bench.length?`<p class="rotation-rest">이번 대기 · <b>${bench.map(id=>e(person(s,id).name)).join(' · ')}</b></p>`:'';
     modal('자동 대진 미리보기',rest+matchReport(s,plan)+action('confirm-plan','대진 리스트에 추가','btn primary wide','plus'));
   }catch(err){notify(err.message)}
   break;

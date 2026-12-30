@@ -64,10 +64,10 @@ export function saveFixture(s, teams, id) {
   delete s.nextTeams;
 }
 
-export const rotationEligible = s => s.courts.length===2 && players(s).filter(p=>!p.rest).length===9;
+export const rotationEligible = s => s.courts.length>0 && players(s).filter(p=>!p.rest).length>=4;
 
 function rotationPlan(s, returned=[]) {
-  if(!rotationEligible(s)) throw Error('순환 휴식은 출전 가능한 참가자 9명과 코트 2면에서 사용할 수 있어요.');
+  if(!rotationEligible(s)) throw Error('복식 대진을 만들려면 코트와 출전 가능한 참가자 네 명이 필요해요.');
   const pool=new Map(waiting(s).map(p=>[p.id,p]));
   let slots=freeCourts(s).length;
   // Reserve saved, playable fixtures first, just as the board fills a free court.
@@ -78,26 +78,27 @@ function rotationPlan(s, returned=[]) {
       slots--;
     }
   }
-  if(!slots)return {plan:[],bench:null};
+  slots=Math.min(slots,Math.floor(pool.size/4));
+  if(!slots)return {plan:[],bench:[]};
   const totals=counts(s);
   const lastRest=new Map(), rests=new Map();
-  let previousSitter;
   s.matches.forEach((m,i)=>{
-    if(m.rotationBench){
-      previousSitter=m.rotationBench;
-      lastRest.set(m.rotationBench,i);
-      rests.set(m.rotationBench,(rests.get(m.rotationBench)||0)+1);
+    // Earlier sessions stored a single resting player's ID.
+    const sitters=Array.isArray(m.rotationBench)?m.rotationBench:m.rotationBench?[m.rotationBench]:[];
+    for(const id of sitters){
+      lastRest.set(id,i);
+      rests.set(id,(rests.get(id)||0)+1);
     }
   });
-  // On a refill, the previous sitter must play even if they have more games.
-  const justPlayed=returned.filter(id=>pool.has(id));
-  const candidates=justPlayed.length?justPlayed:[...pool.keys()];
-  const ranked=candidates.filter(id=>id!==previousSitter || candidates.length===1);
-  ranked.sort((a,b)=>(rests.get(a)||0)-(rests.get(b)||0) ||
+  const justPlayed=new Set(returned);
+  const ranked=[...pool.keys()].sort((a,b)=>
+    Number(justPlayed.has(b))-Number(justPlayed.has(a)) ||
+    (rests.get(a)||0)-(rests.get(b)||0) ||
     (totals.get(b)||0)-(totals.get(a)||0) ||
-    (lastRest.get(a)??-1)-(lastRest.get(b)??-1));
-  const bench=ranked[0];
-  pool.delete(bench);
+    (lastRest.get(a)??-1)-(lastRest.get(b)??-1) ||
+    pool.get(b).since-pool.get(a).since);
+  const bench=ranked.slice(0,pool.size-slots*4);
+  for(const id of bench)pool.delete(id);
   const queue=[...pool.values()].map(p=>({id:p.id,games:totals.get(p.id)||0,level:grades.indexOf(p.grade)||3}));
   const plan=schedule(queue,slots,s.matches,'partner').map(teams=>({teams}));
   return {plan,bench};
@@ -105,7 +106,7 @@ function rotationPlan(s, returned=[]) {
 
 export function automaticPlan(s) {
   if(modeOf(s)==='rotation')return rotationPlan(s);
-  return {plan:[{teams:autoFixture(s)}],bench:null};
+  return {plan:[{teams:autoFixture(s)}],bench:[]};
 }
 
 export function finishAndQueue(s,id) {
@@ -155,8 +156,9 @@ export function startPlan(s, plan) {
     return {id:uid(), court, courtName:target.name, teams, status:'live', start};
   });
   s.matches.push(...matches);
-  if(matches.length && modeOf(s)==='rotation' && rotationEligible(s) && live(s).length===2){
-    matches.at(-1).rotationBench=waiting(s)[0].id;
+  if(matches.length && modeOf(s)==='rotation' && rotationEligible(s)){
+    const idle=waiting(s);
+    if(idle.length && (!freeCourts(s).length || idle.length<4))matches.at(-1).rotationBench=idle.map(p=>p.id);
   }
   return matches.length;
 }
