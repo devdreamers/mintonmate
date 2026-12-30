@@ -45,6 +45,37 @@ test('the shared report includes original names and unique meetings from finishe
   assert.deepEqual(s,before);
 });
 
+test('the report lists both teams, the original court and duration in actual start order',()=>{
+  const {s}=sample();
+  s.matches[1].courtName='구산중 1코트';
+  s.players[0].name='은미 (게스트) 🏸';
+  const r=sessionReport(s);
+  assert.deepEqual(r.matches.map(m=>m.id),['1','2']);
+  assert.deepEqual(r.matches[0],{
+    id:'1',court:'구산중 1코트',time:'19:00 – 19:17',duration:'17분',
+    teams:[['은미 (게스트) 🏸','민준'],['서연','도윤']]
+  });
+  assert.equal(reportText(r).split('시간순 경기 기록')[1],
+    ' · 2경기\n1. 구산중 1코트  19:00 – 19:17 (17분)\n은미 (게스트) 🏸 · 민준  VS  서연 · 도윤\n2. 코트 2  19:20 – 19:35 (15분)\n은미 (게스트) 🏸 · 서연  VS  민준 · 지원');
+});
+
+test('court finishes can cross, and undated records come last with no invented times',()=>{
+  const {s,t}=sample();
+  s.matches[1].end=t+45*60000;
+  const missing={...s.matches[0],id:'old',start:undefined,end:undefined};
+  s.matches.unshift(missing);
+  let r=sessionReport(s);
+  assert.deepEqual(r.matches.map(m=>m.id),['1','2','old']);
+  assert.equal(r.matches[0].duration,'45분');
+  assert.equal(r.matches[2].time,'시간 미기록');
+  assert.doesNotMatch(reportText(r),/undefined|NaN|시간 미기록 \(\)/);
+  s.matches[1].start=Date.parse('2026-12-30T23:59:40+09:00');
+  s.matches[1].end=s.matches[1].start+30000;
+  r=sessionReport(s);
+  assert.match(r.matches[1].time,/23:59 – .+00:00/);
+  assert.equal(r.matches[1].duration,'1분 미만');
+});
+
 test('correction, cancellation and restoration refresh the final report and preserve queued games',()=>{
   const {s,a,c,d,f}=sample();
   s.matches=s.matches.filter(m=>m.status!=='live');
@@ -52,10 +83,12 @@ test('correction, cancellation and restoration refresh the final report and pres
   correctResult(s,'1',[[a,f],[c,d]]);
   const r=sessionReport(s);
   assert.equal(r.title,'모임 종료 리포트');
+  assert.deepEqual(r.matches[0].teams,[['은미','지우'],['서연','도윤']]);
   assert.equal(r.pairs,11);
   assert.ok(r.groups.find(g=>g.games===1).names.includes('지우'));
   setResultVoided(s,'1',true);
   assert.equal(sessionReport(s).pairs,6);
+  assert.deepEqual(sessionReport(s).matches.map(m=>m.id),['2']);
   assert.equal(sessionReport(s).period,'19:20 – 19:35');
   setResultVoided(s,'2',true);
   assert.equal(sessionReport(s),null);
@@ -96,6 +129,19 @@ test('a large PNG includes every name in full and grows vertically to fit the ro
   }
   assert.ok(lines.every(d=>d.size<=259 && (d.y+12)*ctx.scaleY<canvas.height));
   assert.ok(!lines.some(d=>d.value.includes('미도착')));
+  assert.deepEqual(drawn.filter(d=>d.value.startsWith('코트 ')).map(d=>d.value),['코트 1','코트 2']);
+  assert.ok(drawn.some(d=>d.value==='19:20 – 19:35'));
+  assert.ok(drawn.some(d=>d.value==='은미 · 민준'));
+  assert.ok(drawn.some(d=>d.value==='서연 · 도윤'));
+  assert.equal(drawn.filter(d=>d.value==='VS').length,2);
+  s.matches=Array.from({length:48},(_,i)=>({...s.matches[0],id:String(i),courtName:'아주 긴 이름을 가진 체육관 코트 '+i}));
+  s.players[0].name='이름이아주긴참가자도모두표시해야해요';
+  drawn.length=0;
+  const position=drawReport(canvas,sessionReport(s));
+  assert.ok(position>0 && position<1);
+  assert.ok(canvas.height<=8192);
+  assert.equal(drawn.filter(d=>d.value==='VS').length,48);
+  assert.ok(drawn.every(d=>d.size>0 && (d.y+10)*ctx.scaleY<canvas.height));
 });
 
 test('a player met in both roles counts once; absent players enter after arrival and departed players retain their stats',()=>{

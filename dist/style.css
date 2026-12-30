@@ -218,6 +218,12 @@ dialog:has(.report-body){width:min(494px,calc(100vw - 24px));max-height:92dvh}
 #modal-inner:has(.report-body) .modal-head{margin-bottom:7px}
 .report-body{min-height:0;display:flex;flex-direction:column;gap:14px}
 .report-note,.report-feedback,.report-preview p{font-size:.89rem;line-height:1.5;color:var(--muted)}
+.report-note{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#report-jump{
+  color:var(--purple);background:#f1effc;border-radius:8px;
+  padding:7px 11px;white-space:nowrap;font-weight:700;
+}
+#report-jump:hover{background:#e8e4fe}
 .report-preview{
   min-height:0;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);
   border-radius:14px;background:white;
@@ -241,6 +247,8 @@ dialog:has(.report-body){width:min(494px,calc(100vw - 24px));max-height:92dvh}
   .report-body{gap:12px}
 }
 @media(max-width:400px){
+  dialog:has(.report-body){width:calc(100vw - 16px);max-width:calc(100vw - 16px)}
+  .report-preview{margin-inline:-8px;border-radius:10px}
   .report-actions:has(#report-share:not([hidden])) svg{display:none}
 }
 @media(max-height:440px){

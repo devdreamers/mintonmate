@@ -62,7 +62,7 @@ export function playerStats(s,order='few',games=counts(s)){
 
 // Group by games played, so the shared card never depends on the log's filters.
 export function sessionReport(s){
-  const matches=done(s);
+  const matches=orderedGames(s);
   if(!matches.length)return null;
   const games=counts(s);
   const summary=sessionSummary(s,games);
@@ -93,7 +93,8 @@ export function sessionReport(s){
     title:playing?'중간 리포트':'모임 종료 리포트',
     metrics:summaryMetrics(summary),
     pairs, possible, meeting:'한 사람당 평균 '+meanContacts+'명과 함께 뛰었어요.',
-    groups:[...groups].map(([games,names])=>({games,names}))
+    groups:[...groups].map(([games,names])=>({games,names})),
+    matches:gameDetails(s,matches)
   };
 }
 
@@ -108,7 +109,13 @@ export function reportText(r){
     r.meeting,
     '',
     '참가자별 경기 수',
-    ...r.groups.map(g=>g.games+'경기 ('+g.names.length+'명)  '+g.names.join(' · '))
+    ...r.groups.map(g=>g.games+'경기 ('+g.names.length+'명)  '+g.names.join(' · ')),
+    '',
+    '시간순 경기 기록 · '+r.matches.length+'경기',
+    ...r.matches.map((m,i)=>[
+      (i+1)+'. '+m.court+'  '+m.time+(m.duration?' ('+m.duration+')':''),
+      m.teams.map(team=>team.join(' · ')).join('  VS  ')
+    ].join('\n'))
   ].join('\n');
 }
 
@@ -128,26 +135,40 @@ export function playerTable(s,order,games){
 
 export function orderedGames(s,order='first',player=''){
   const matches=done(s).filter(m=>!player || ids(m).includes(player));
-  return matches.sort((a,b)=>((a.start-b.start)||(a.end-b.end))*(order==='latest'?-1:1));
+  return matches.sort((a,b)=>{
+    if(!Number.isFinite(a.start)||!Number.isFinite(b.start))return Number.isFinite(b.start)-Number.isFinite(a.start);
+    return ((a.start-b.start)||(a.end-b.end))*(order==='latest'?-1:1);
+  });
 }
 
 function interval(m,multipleDays){
-  if(!Number.isFinite(m.start)||!Number.isFinite(m.end))return '시간 미기록';
+  if(!Number.isFinite(m.start)||!Number.isFinite(m.end)||m.end<m.start)return {time:'시간 미기록',duration:''};
   const mins=Math.floor((m.end-m.start)/60000);
   const duration=mins<1?'1분 미만':mins+'분';
   const startDate=date.format(m.start), endDate=date.format(m.end);
   const overnight=startDate!==endDate;
-  return `${multipleDays||overnight?startDate+' ':''}${clock.format(m.start)} – ${overnight?endDate+' ':''}${clock.format(m.end)} <small>${duration}</small>`;
+  const time=`${multipleDays||overnight?startDate+' ':''}${clock.format(m.start)} – ${overnight?endDate+' ':''}${clock.format(m.end)}`;
+  return {time,duration};
+}
+
+// Resolve historical court labels and team names once for the log, PNG and text.
+function gameDetails(s,matches){
+  const names=new Map(s.players.map(p=>[p.id,p.name]));
+  const days=new Set(matches.filter(m=>Number.isFinite(m.start)).map(m=>date.format(m.start)));
+  return matches.map(m=>({
+    id:m.id,
+    court:m.courtName || s.courts?.find(c=>c.id===m.court)?.name || '코트 미기록',
+    ...interval(m,days.size>1),
+    teams:m.teams.map(team=>team.map(id=>names.get(id)??'미등록'))
+  }));
 }
 
 function gameRows(s,matches,action='edit-record'){
-  const names=new Map(s.players.map(p=>[p.id,e(p.name)]));
-  const days=new Set(matches.filter(m=>Number.isFinite(m.start)).map(m=>date.format(m.start)));
-  const team=t=>t.map(id=>names.get(id)??'미등록').join(' · ');
-  return `<ol class="result-list">${matches.map(m=>{
+  const team=t=>t.map(e).join(' · ');
+  return `<ol class="result-list">${gameDetails(s,matches).map(m=>{
     const label=action==='restore-record'?'복원':'수정';
     return `<li>
-      <div class="result-meta"><b>${e(m.courtName)}</b><span>${interval(m,days.size>1)}</span></div>
+      <div class="result-meta"><b>${e(m.court)}</b><span>${m.time}${m.duration?' <small>'+m.duration+'</small>':''}</span></div>
       <div class="result-teams"><span>${team(m.teams[0])}</span><em>VS</em><span>${team(m.teams[1])}</span></div>
       <button type="button" class="small-btn" data-action="${action}" data-id="${e(m.id)}">${label}</button>
     </li>`;
