@@ -64,6 +64,59 @@ export function saveFixture(s, teams, id) {
   delete s.nextTeams;
 }
 
+export const rotationEligible = s => s.courts.length===2 && players(s).filter(p=>!p.rest).length===9;
+
+function rotationPlan(s, returned=[]) {
+  if(!rotationEligible(s)) throw Error('순환 휴식은 출전 가능한 참가자 9명과 코트 2면에서 사용할 수 있어요.');
+  const pool=new Map(waiting(s).map(p=>[p.id,p]));
+  let slots=freeCourts(s).length;
+  // Reserve saved, playable fixtures first, just as the board fills a free court.
+  for(const m of fixtures(s)){
+    if(!slots) break;
+    if(ids(m).every(id=>pool.has(id))){
+      for(const id of ids(m))pool.delete(id);
+      slots--;
+    }
+  }
+  if(!slots)return {plan:[],bench:null};
+  const totals=counts(s);
+  const lastRest=new Map(), rests=new Map();
+  let previousSitter;
+  s.matches.forEach((m,i)=>{
+    if(m.rotationBench){
+      previousSitter=m.rotationBench;
+      lastRest.set(m.rotationBench,i);
+      rests.set(m.rotationBench,(rests.get(m.rotationBench)||0)+1);
+    }
+  });
+  // On a refill, the previous sitter must play even if they have more games.
+  const justPlayed=returned.filter(id=>pool.has(id));
+  const candidates=justPlayed.length?justPlayed:[...pool.keys()];
+  const ranked=candidates.filter(id=>id!==previousSitter || candidates.length===1);
+  ranked.sort((a,b)=>(rests.get(a)||0)-(rests.get(b)||0) ||
+    (totals.get(b)||0)-(totals.get(a)||0) ||
+    (lastRest.get(a)??-1)-(lastRest.get(b)??-1));
+  const bench=ranked[0];
+  pool.delete(bench);
+  const queue=[...pool.values()].map(p=>({id:p.id,games:totals.get(p.id)||0,level:grades.indexOf(p.grade)||3}));
+  const plan=schedule(queue,slots,s.matches,'partner').map(teams=>({teams}));
+  return {plan,bench};
+}
+
+export function automaticPlan(s) {
+  if(modeOf(s)==='rotation')return rotationPlan(s);
+  return {plan:[{teams:autoFixture(s)}],bench:null};
+}
+
+export function finishAndQueue(s,id) {
+  const match=live(s).find(m=>m.id===id);
+  finish(s,id);
+  if(modeOf(s)!=='rotation' || !rotationEligible(s))return 0;
+  const {plan}=rotationPlan(s,ids(match));
+  for(const m of plan)saveFixture(s,m.teams);
+  return plan.length;
+}
+
 export function autoFixture(s) {
   // Project live and already planned games into the scheduler's history only.
   const projected=structuredClone(s);
@@ -102,6 +155,9 @@ export function startPlan(s, plan) {
     return {id:uid(), court, courtName:target.name, teams, status:'live', start};
   });
   s.matches.push(...matches);
+  if(matches.length && modeOf(s)==='rotation' && rotationEligible(s) && live(s).length===2){
+    matches.at(-1).rotationBench=waiting(s)[0].id;
+  }
   return matches.length;
 }
 export function assign(s,courtId) {

@@ -2,6 +2,7 @@ import {encounterLog, modes, modeOf, teamPairs} from './matching.mjs';
 
 export const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const modeNotes = {
+  rotation:'9명 중 한 명씩 쉽니다. 코트가 끝나면 쉬던 사람을 넣어 다음 대진을 리스트에 추가해요.',
   social:'같은 코트에서 처음 만나는 조합을 가장 많이 만들어요.',
   partner:'서로 파트너였던 횟수를 먼저 비교해 새 팀을 만들어요.',
   queue:'경기 수가 같으면 오래 기다린 사람부터 뽑아 팀을 짜요.'
@@ -9,7 +10,7 @@ const modeNotes = {
 export function modePicker(s) {
   const mode=modeOf(s);
   const options=Object.entries(modes).map(([id,name])=>`<option value="${id}" ${id===mode?'selected':''}>${name}</option>`).join('');
-  return `<div class="mode-picker"><label for="match-mode">대진 옵션</label><select id="match-mode">${options}</select><p>${modeNotes[mode]} 모든 옵션에서 경기 수가 적은 사람이 우선이에요.</p></div>`;
+  return `<div class="mode-picker"><label for="match-mode">대진 옵션</label><select id="match-mode">${options}</select><p>${modeNotes[mode]}${mode==='rotation'?'':' 경기 수가 적은 사람이 우선이에요.'}</p></div>`;
 }
 export function matchReport(s, plan) {
   const names=new Map(s.players.map(p=>[p.id,escapeHtml(p.name)]));
