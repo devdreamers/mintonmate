@@ -45,26 +45,34 @@ test('the shared report includes original names and unique meetings from finishe
   assert.deepEqual(s,before);
 });
 
-test('the report lists both teams, the original court and duration in actual start order',()=>{
+test('the report lists each court and matchup on one line in start order and retains full times',()=>{
   const {s}=sample();
   s.matches[1].courtName='구산중 1코트';
   s.players[0].name='은미 (게스트) 🏸';
   const r=sessionReport(s);
   assert.deepEqual(r.matches.map(m=>m.id),['1','2']);
   assert.deepEqual(r.matches[0],{
-    id:'1',court:'구산중 1코트',time:'19:00 – 19:17',duration:'17분',
+    id:'1',court:'구산중 1코트',startLabel:'19:00',time:'19:00 – 19:17',duration:'17분',
     teams:[['은미 (게스트) 🏸','민준'],['서연','도윤']]
   });
-  assert.equal(reportText(r).split('시간순 경기 기록')[1],
-    ' · 2경기\n\n1. 구산중 1코트  19:00 – 19:17 (17분)\nA팀  은미 (게스트) 🏸 · 민준\nB팀  서연 · 도윤\n\n2. 코트 2  19:20 – 19:35 (15분)\nA팀  은미 (게스트) 🏸 · 서연\nB팀  민준 · 지원');
+  assert.deepEqual(reportText(r).split('시간순 경기 기록')[1].split('\n'),[
+    ' · 2경기',
+    '19:00  구산중 1코트  은미 (게스트) 🏸·민준 vs 서연·도윤',
+    '19:20  코트 2  은미 (게스트) 🏸·서연 vs 민준·지원'
+  ]);
 });
 
-test('report uses read-only, escaped team cards while history keeps its edit and restore buttons',()=>{
+test('report and history show identical compact matchups with actions only in history',()=>{
   const {s}=sample();
   s.players[2].name='<손님> 🏸';
   s.matches[0].courtName='강당 & 특별 코트';
   const preview=gameList(sessionReport(s).matches);
-  assert.equal(preview.match(/<li>/g).length,2);
+  const rows=html=>[...html.matchAll(/<li>(.*?)<\/li>/gs)].map(m=>m[1]
+    .replace(/<button.*?<\/button>/g,'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());
+  assert.deepEqual(rows(preview),rows(timeline(s).html));
+  assert.equal(rows(preview).length,2);
+  assert.equal(rows(preview)[0],'19:00 코트 1 은미· 민준 vs &lt;손님&gt; 🏸· 도윤');
+  assert.doesNotMatch(preview,/A팀|B팀|result-names/);
   assert.equal(preview.match(/class="result-side"/g).length,4);
   assert.equal(preview.match(/&lt;손님&gt; 🏸/g).length,2);
   assert.match(preview,/강당 &amp; 특별 코트/);
@@ -130,8 +138,8 @@ test('a large PNG includes every name in full and grows vertically to fit the ro
   addPlayers(s,['우리모임제일긴이름을그대로공유할래요','<게스트>',...Array.from({length:36},(_,i)=>'참가자'+(100+i))]);
   const drawn=[];
   const ctx={
-    measureText:text=>({width:[...text].length*20}),
-    fillText:(value,x,y,size)=>drawn.push({value,x,y,size}),
+    measureText:text=>({width:[...text].reduce((n,c)=>n+(/[가-힣]/.test(c)?16:8),0)}),
+    fillText(value,x,y,size){drawn.push({value,x,y,size,font:this.font})},
     scale(x,y){this.scaleY=y},
     createLinearGradient:()=>({addColorStop(){}}),
     beginPath(){},roundRect(){},fill(){}
@@ -147,10 +155,12 @@ test('a large PNG includes every name in full and grows vertically to fit the ro
   assert.ok(lines.every(d=>d.size<=259 && (d.y+12)*ctx.scaleY<canvas.height));
   assert.ok(!lines.some(d=>d.value.includes('미도착')));
   assert.deepEqual(drawn.filter(d=>d.value.startsWith('코트 ')).map(d=>d.value),['코트 1','코트 2']);
-  assert.ok(drawn.some(d=>d.value==='19:20 – 19:35'));
-  assert.ok(drawn.some(d=>d.value==='은미 · 민준'));
-  assert.ok(drawn.some(d=>d.value==='서연 · 도윤'));
-  assert.equal(drawn.filter(d=>d.value==='VS').length,2);
+  const first=drawn.find(d=>d.value==='19:00');
+  assert.ok(drawn.filter(d=>d.y>=first.y).every(d=>d.font.startsWith('400 ')));
+  assert.deepEqual(drawn.filter(d=>d.y===first.y).sort((a,b)=>a.x-b.x).map(d=>d.value),
+    ['19:00','코트 1','은미·민준','vs','서연·도윤']);
+  assert.equal(drawn.find(d=>d.value==='19:20').y-first.y,42);
+  assert.equal(drawn.filter(d=>d.value==='vs').length,2);
   s.matches=Array.from({length:48},(_,i)=>({...s.matches[0],id:String(i),courtName:'아주 긴 이름을 가진 체육관 코트 '+i}));
   s.players[0].name='이름이아주긴참가자도모두표시해야해요';
   drawn.length=0;
@@ -158,9 +168,11 @@ test('a large PNG includes every name in full and grows vertically to fit the ro
   assert.ok(position>0 && position<1);
   assert.ok(canvas.height<=8192);
   const log=drawn.slice(drawn.findIndex(d=>d.value==='시간순 경기 기록'));
-  for(const label of ['A팀','B팀',s.players[0].name]){
-    assert.equal(log.filter(d=>d.value===label).length,48);
-  }
+  assert.equal(log.filter(d=>d.value==='vs').length,48);
+  assert.equal(log.filter(d=>d.value.startsWith('아주 긴 이름')).length,48);
+  const teamX=log.find(d=>d.value==='서연').x;
+  const firstTeam=log.filter(d=>d.x===teamX).map(d=>d.value).join('');
+  assert.equal(firstTeam,(s.players[0].name+'서연').repeat(48));
   assert.ok(drawn.every(d=>d.size>0 && (d.y+10)*ctx.scaleY<canvas.height));
 });
 
@@ -222,8 +234,8 @@ test('history is ordered by actual start, filters by player, and shows Korean ti
   assert.deepEqual(orderedGames(s,'latest').map(m=>m.id),['2','1']);
   const log=timeline(s,'first',d);
   assert.equal(log.count,1);
-  assert.match(log.html,/코트 1.*19:00 – 19:17.*17분/);
-  assert.match(log.html,/A팀.*은미.*민준.*VS.*B팀.*서연.*도윤/s);
+  assert.match(log.html,/19:00 – 19:17.*17분.*19:00.*코트 1/);
+  assert.match(log.html,/은미.*민준.*vs.*서연.*도윤/s);
   assert.doesNotMatch(log.html,/코트 2/);
   s.matches[0].start=Date.parse('2026-12-30T23:53:00+09:00');
   s.matches[0].end=s.matches[0].start+15*60000;
@@ -239,7 +251,7 @@ test('editing, voiding and restoring a past result update all views without touc
   correctResult(s,'1',[[a,f],[c,d]]);
   assert.equal(counts(s).get(f),1);
   assert.equal(playerStats(s).find(p=>p.id===f).met,3);
-  assert.match(timeline(s,'first',f).html,/A팀.*은미.*지우.*B팀/s);
+  assert.match(timeline(s,'first',f).html,/은미.*지우.*vs/s);
   setResultVoided(s,'1',true);
   assert.equal(timeline(s,'first',f).count,0);
   assert.match(timeline(s,'first',f).html,/취소한 기록 1경기/);

@@ -25,18 +25,15 @@ function wrapLines(words,separator,fits,keepNames=false){
 
 function layoutGames(ctx,matches){
   return matches.map(m=>{
-    ctx.font=font(17,750);
-    const badge=Math.min(366,Math.max(78,Math.ceil(ctx.measureText(m.court).width)+22));
-    ctx.font=font(18,700);
-    const stacked=badge+ctx.measureText(m.time).width>272;
-    const metaHeight=stacked?83:53;
-    ctx.font=font(21,750);
-    // Move both teams to full-width rows if either pair needs more room.
-    const wide=m.teams.some(team=>ctx.measureText(team.join(' · ')).width>150);
-    const sides=m.teams.map(team=>wrapLines(team,' · ',t=>ctx.measureText(t).width<=286,true));
-    const sideHeights=sides.map(names=>46+(names.length-1)*30);
-    const teamsHeight=wide?sideHeights[0]+8+sideHeights[1]:50;
-    return {...m,badge,stacked,metaHeight,wide,sides,sideHeights,height:metaHeight+teamsHeight+26};
+    ctx.font=font(15,400);
+    const stacked=ctx.measureText(m.startLabel).width>50 || ctx.measureText(m.court).width>50;
+    const teamWidth=stacked?176:122;
+    ctx.font=font(17,400);
+    const fits=t=>ctx.measureText(t).width<=teamWidth;
+    const sides=m.teams.map(team=>fits(team.join('·')) ? [team.join('·')]
+      : team.flatMap(name=>wrapLines([name],'',fits)));
+    const lines=Math.max(...sides.map(side=>side.length));
+    return {...m,stacked,teamWidth,sides,height:42+(stacked?23:0)+(lines-1)*23};
   });
 }
 
@@ -44,16 +41,16 @@ function layoutGames(ctx,matches){
 export function drawReport(canvas,r,art){
   const ctx=canvas.getContext('2d');
   const ink='#23223c', muted='#67677f', purple='#5641c7';
-  ctx.font=font(26,800);
+  ctx.font=font(26,600);
   const title=wrapLines(r.name.split(' '),' ',t=>ctx.measureText(t).width<=279);
-  ctx.font=font(16,600);
+  ctx.font=font(16,400);
   const rows=r.groups.map(g=>({
     ...g,lines:wrapLines(g.names,' · ',t=>ctx.measureText(t).width<=259,true)
   }));
   const header=126+(title.length-1)*34;
   const logTop=header+260+rows.reduce((n,g)=>n+26+g.lines.length*25,0);
   const games=layoutGames(ctx,r.matches);
-  const height=logTop+68+games.reduce((n,g)=>n+g.height,0);
+  const height=logTop+60+games.reduce((n,g)=>n+g.height,0);
   // Keep the whole session in one image, within a mobile-friendly pixel budget.
   const width=432, scale=Math.min(2.5,8192/height,Math.sqrt(6000000/(width*height)));
   canvas.width=Math.ceil(width*scale);
@@ -85,61 +82,49 @@ export function drawReport(canvas,r,art){
     ctx.drawImage(art,93,header/2-68,370,144);
     ctx.restore();
   }
-  text('민턴번개',22,25,14,750,'#ffda74');
-  text('·  '+r.title,87,25,14,650,'#f1edff');
-  title.forEach((line,i)=>text(line,21,62+i*34,26,800,'#fff'));
-  text([r.date,r.period].filter(Boolean).join('   '),22,header-24,15,550,'#f5f3ff','left',278);
+  text('민턴번개',22,25,14,600,'#ffda74');
+  text('·  '+r.title,87,25,14,500,'#f1edff');
+  title.forEach((line,i)=>text(line,21,62+i*34,26,600,'#fff'));
+  text([r.date,r.period].filter(Boolean).join('   '),22,header-24,15,400,'#f5f3ff','left',278);
   r.metrics.forEach(([label,value,unit],i)=>{
     const x=60+i*104;
     if(i)rect(x-52,header+24,1,48,'#e5e4ef');
-    text(label,x,header+30,15,600,muted,'center');
-    text(value+unit,x,header+61,22,800,ink,'center',92);
+    text(label,x,header+30,15,400,muted,'center');
+    text(value+unit,x,header+61,22,500,ink,'center',92);
   });
   let y=header+94;
   rect(18,y,396,100,'#f2f0ff',14);
-  text('함께 뛴 조합',34,y+25,17,750,ink);
-  text(r.pairs+' / '+r.possible+'쌍',398,y+25,17,750,purple,'right',225);
+  text('함께 뛴 조합',34,y+25,17,600,ink);
+  text(r.pairs+' / '+r.possible+'쌍',398,y+25,17,500,purple,'right',225);
   rect(34,y+46,364,8,'#dfdaf8',4);
   if(r.possible)rect(34,y+46,364*r.pairs/r.possible,8,purple,4);
-  text(r.meeting,34,y+76,15,550,'#514c75','left',364);
+  text(r.meeting,34,y+76,15,400,'#514c75','left',364);
   y+=132;
-  text('참가자별 경기 수',22,y,18,750,ink);
+  text('참가자별 경기 수',22,y,18,600,ink);
   y+=20;
   for(const g of rows){
     rect(22,y,388,1,'#ebeaf2');
     const cy=y+26;
     rect(22,cy-15,64,30,'#f1effc',8);
-    text(g.games+'경기',54,cy,15,750,purple,'center',57);
-    text(g.names.length+'명',410,cy,14,600,muted,'right',42);
+    text(g.games+'경기',54,cy,15,500,purple,'center',57);
+    text(g.names.length+'명',410,cy,14,400,muted,'right',42);
     // A long nickname gets its own line, fitted without splitting or masking it.
-    g.lines.forEach((line,i)=>text(line,99,cy+i*25,16,600,ink,'left',259));
+    g.lines.forEach((line,i)=>text(line,99,cy+i*25,16,400,ink,'left',259));
     y+=26+g.lines.length*25;
   }
-  rect(0,logTop,width,height-logTop,'#eff1f7');
-  text('시간순 경기 기록',22,logTop+30,21,800,ink);
-  text(games.length+'경기',410,logTop+30,17,700,purple,'right');
-  y=logTop+56;
+  text('시간순 경기 기록',22,logTop+22,18,600,ink);
+  text(games.length+'경기',410,logTop+22,15,400,purple,'right');
+  y=logTop+44;
   for(const g of games){
-    rect(12,y,408,g.height-12,'#fff',16);
-    rect(26,y+12,g.badge,31,'#31344d',8);
-    text(g.court,26+g.badge/2,y+28,17,750,'#fff','center',g.badge-14);
-    const timeY=y+(g.stacked?62:28);
-    text(g.time,g.stacked?26:38+g.badge,timeY,18,700,ink,'left',g.stacked?284:272-g.badge);
-    text(g.duration,405,timeY,16,600,'#555d70','right',80);
-    const top=y+g.metaHeight;
-    if(!g.wide)text('VS',216,top+25,15,800,'#656981','center');
+    rect(22,y,388,1,'#ebeaf2');
+    const metaY=y+(g.stacked?19:g.height/2);
+    text(g.startLabel,22,metaY,15,400,muted,'left',g.stacked?130:50);
+    text(g.court,g.stacked?162:80,metaY,15,400,ink,'left',g.stacked?248:50);
+    const center=g.stacked?216:270, cy=y+(g.height+(g.stacked?23:0))/2;
+    text('vs',center,cy,14,400,muted,'center');
     g.sides.forEach((names,i)=>{
-      const fill=i?'#e1f6f1':'#efecff', color=i?'#08584c':'#3d2d91';
-      if(g.wide){
-        const row=top+(i?g.sideHeights[0]+8:0);
-        rect(26,row,380,g.sideHeights[i],fill,10);
-        text(i?'B팀':'A팀',41,row+23,16,750,color);
-        names.forEach((name,j)=>text(name,92,row+23+j*30,21,750,color,'left',298));
-      }else{
-        const x=i?239:26;
-        rect(x,top,167,50,fill,10);
-        text(names[0],x+83.5,top+25,21,750,color,'center',150);
-      }
+      const x=center+(i?1:-1)*(g.teamWidth/2+18);
+      names.forEach((name,j)=>text(name,x,cy+(j-(names.length-1)/2)*23,17,400,ink,'center',g.teamWidth));
     });
     y+=g.height;
   }

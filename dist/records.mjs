@@ -116,13 +116,10 @@ export function reportSummaryText(r){
 export function reportText(r){
   return [
     reportSummaryText(r),
+    '',
     '시간순 경기 기록 · '+r.matches.length+'경기',
-    ...r.matches.map((m,i)=>[
-      (i+1)+'. '+m.court+'  '+m.time+(m.duration?' ('+m.duration+')':''),
-      'A팀  '+m.teams[0].join(' · '),
-      'B팀  '+m.teams[1].join(' · ')
-    ].join('\n'))
-  ].join('\n\n');
+    ...r.matches.map(m=>[m.startLabel,m.court,m.teams.map(t=>t.join('·')).join(' vs ')].join('  '))
+  ].join('\n');
 }
 
 export function playerTable(s,order,games){
@@ -148,13 +145,14 @@ export function orderedGames(s,order='first',player=''){
 }
 
 function interval(m,multipleDays){
-  if(!Number.isFinite(m.start)||!Number.isFinite(m.end)||m.end<m.start)return {time:'시간 미기록',duration:''};
+  if(!Number.isFinite(m.start)||!Number.isFinite(m.end)||m.end<m.start)return {startLabel:'시간 미기록',time:'시간 미기록',duration:''};
   const mins=Math.floor((m.end-m.start)/60000);
   const duration=mins<1?'1분 미만':mins+'분';
   const startDate=date.format(m.start), endDate=date.format(m.end);
   const overnight=startDate!==endDate;
-  const time=`${multipleDays||overnight?startDate+' ':''}${clock.format(m.start)} – ${overnight?endDate+' ':''}${clock.format(m.end)}`;
-  return {time,duration};
+  const startLabel=(multipleDays||overnight?startDate+' ':'')+clock.format(m.start);
+  const time=`${startLabel} – ${overnight?endDate+' ':''}${clock.format(m.end)}`;
+  return {startLabel,time,duration};
 }
 
 // Resolve historical court labels and team names once for the log, PNG and text.
@@ -171,15 +169,14 @@ function gameDetails(s,matches){
 
 // The report is read-only. Only the history page supplies an edit or restore action.
 export function gameList(matches,action){
-  const team=(names,side)=>`<div class="result-side">
-    <span class="side-label">${side}팀</span>
-    <div class="result-names">${names.map(n=>`<span>${e(n)}</span>`).join('')}</div>
-  </div>`;
+  const team=names=>`<span class="result-side">${names.map(e).join('·<wbr>')}</span>`;
   const label=action==='restore-record'?'복원':'수정';
   return `<ol class="result-list">${matches.map(m=>`<li>
-    <div class="result-meta"><b>${e(m.court)}</b><div class="result-time"><span>${e(m.time)}</span>${m.duration?`<small>${e(m.duration)}</small>`:''}</div></div>
-    ${action?`<button type="button" class="small-btn" data-action="${action}" data-id="${e(m.id)}">${label}</button>`:''}
-    <div class="result-teams">${team(m.teams[0],'A')}<em>VS</em>${team(m.teams[1],'B')}</div>
+    <span class="result-meta" title="${e(m.time)}${m.duration?' ('+e(m.duration)+')':''}"><span>${e(m.startLabel)}</span><span>${e(m.court)}</span></span>
+    <span class="result-body">
+      <span class="result-teams">${team(m.teams[0])}<span class="result-vs">vs</span>${team(m.teams[1])}</span>
+      ${action?`<button type="button" data-action="${action}" data-id="${e(m.id)}">${label}</button>`:''}
+    </span>
   </li>`).join('')}</ol>`;
 }
 
