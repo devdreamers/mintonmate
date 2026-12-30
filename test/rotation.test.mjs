@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {session,addPlayers,live,ids,waiting,fixtures,queueRotationRounds,rotationRoundCount,dropFixture,finishAndQueue,saveFixture,startFixture,fillNextCourt,arrive} from '../dist/model.mjs';
-import {applyAttendance} from '../dist/attendance.mjs';
 import {matchList} from '../dist/match-list.mjs';
 
 function setup(){
@@ -60,23 +59,19 @@ test('a ready saved game cannot skip the sitter, but remains available for manua
   assert.equal(finishAndQueue(s,live(s).at(-1).id),0);
 });
 
-test('delayed mobile check-in joins by arrival time between a sitter and returning players',()=>{
+test('a late arrival joins between the sitter and the players returning from court',()=>{
   const s=setup(), [first,second]=live(s), sitter=waiting(s)[0];
   s.matches.push({status:'done',teams:[[sitter.id,ids(first)[0]],ids(second).slice(0,2)]});
   addPlayers(s,['늦참','미도착'],'C',{expected:true});
   const [late,absent]=s.players.slice(-2);
   assert.ok(!waiting(s).includes(late));
-  const checkedAt=Math.floor(Date.now())+10;
-  // The host ends the second court while the check-in is still in transit.
-  s.tick=checkedAt*1000+500;
   queueRotationRounds(s,3);
   assert.ok(fixtures(s).every(m=>!ids(m).includes(late.id)));
+  arrive(s,late);
   finishAndQueue(s,second.id);
-  const checkins=[{id:1,name:late.name,grade:'C',checked_at:checkedAt}];
-  applyAttendance(s,{checkins,token:'link'});
-  applyAttendance(s,{checkins,token:'link'});
   assert.deepEqual(waiting(s).slice(0,2).map(p=>p.id),[sitter.id,late.id]);
-  const saved=structuredClone(fixtures(s));
+  const [nextGame,...saved]=fixtures(s);
+  assert.ok(ids(nextGame).includes(late.id));
   fillNextCourt(s,second.court);
   const next=ids(live(s).at(-1));
   assert.ok(next.includes(late.id) && next.includes(sitter.id));

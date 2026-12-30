@@ -37,6 +37,8 @@ test('home and legacy link embed the list; display mode enters, updates and exit
   const app=element('#app'), nav=element('#nav');
   assert.doesNotMatch(nav.innerHTML,/#matches/);
   assert.match(app.innerHTML,/id="fixture-list"/);
+  assert.match(app.innerHTML,/참가자 추가/);
+  assert.doesNotMatch(app.innerHTML,/출석|attendance|checkin/);
   location.hash='#matches';winEvents.get('hashchange')();
   assert.match(app.innerHTML,/코트 현황/);
   const click=action=>docEvents.get('click')({target:{closest:()=>({dataset:{action}})}});
@@ -47,12 +49,15 @@ test('home and legacy link embed the list; display mode enters, updates and exit
   assert.doesNotMatch(app.innerHTML,/id="fixture-list"|대기 명단|코트 관리|대진 옵션/);
   const key='minton-lightning.v1', db=JSON.parse(data.get(key));
   const meeting=db.sessions[0];
+  meeting.checkinToken='old-room';
+  meeting.players[0].checkinId=5;
   for(const m of live(meeting))finish(meeting,m.id);
   data.set(key,JSON.stringify(db));winEvents.get('storage')({key});
   assert.match(app.innerHTML,/진행 중인 경기가 없어요/);
   docEvents.get('keydown')({key:'Escape',preventDefault(){}});
   assert.ok(!bodyClasses.has('presenting'));
   assert.match(app.innerHTML,/id="fixture-list"/);
+  assert.doesNotMatch(app.innerHTML,/출석|attendance|checkin/);
   // Browser-controlled fullscreen changes, independently of the page button.
   media.matches=true;mediaEvents.get('change')();
   assert.match(app.innerHTML,/class="game-display"/);

@@ -20,23 +20,17 @@ export function waiting(s) {
     (rotating && a.since-b.since) || (totals.get(a.id) || 0) - (totals.get(b.id) || 0) || a.since-b.since);
 }
 export const freeCourts = s => s.courts.filter(c => !live(s).some(m => m.court === c.id));
-// Use the recorded phone check-in time even if the host syncs after a court
-// finishes. Legacy logical ticks sort before new timestamps, in their old order.
-export function waitStart(s,checkedAt) {
-  if(Number.isSafeInteger(checkedAt) && checkedAt>0){
-    const since=checkedAt*1000;
-    s.tick=Math.max(s.tick,since);
-    return since;
-  }
+// Keep waiting order monotonic across saved sessions and simultaneous arrivals.
+export function waitStart(s) {
   s.tick=Math.max(s.tick+1,Date.now()*1000);
   return s.tick;
 }
-export function arrive(s,p,checkedAt) {
+export function arrive(s,p) {
   if(!p || p.left || !p.expected)return;
   p.expected=false;
-  p.since=waitStart(s,checkedAt);
+  p.since=waitStart(s);
 }
-export function addPlayers(s, names, grade = '미지정', {expected=false,checkedAt}={}) {
+export function addPlayers(s, names, grade = '미지정', {expected=false}={}) {
   const unique = new Set(players(s).map(p => p.name));
   const clean = names.map(n => n.trim()).filter(Boolean);
   if (!clean.length) throw Error('이름을 한 명 이상 입력해 주세요.');
@@ -46,7 +40,7 @@ export function addPlayers(s, names, grade = '미지정', {expected=false,checke
     unique.add(n);
   }
   if(s.capacity && players(s).length+clean.length>s.capacity) throw Error('모임 정원은 '+s.capacity+'명이에요. 현재 '+players(s).length+'명이 등록되어 있어요.');
-  for (const name of clean) s.players.push({id:uid(), name, grade, expected, since:expected?null:waitStart(s,checkedAt), rest:false, left:false});
+  for (const name of clean) s.players.push({id:uid(), name, grade, expected, since:expected?null:waitStart(s), rest:false, left:false});
 }
 export function session(name, courtCount, date, demo = false) {
   return {id:uid(), name, date, demo, tick:0, players:[], matches:[], courts:Array.from({length:courtCount},(_,i)=>({id:uid(),name:'코트 '+(i+1)}))};
