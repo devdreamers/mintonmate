@@ -77,6 +77,39 @@ function validateTeams(s, teams) {
 // Older sessions could store one explicitly edited fixture.
 export const fixtures = s => s.fixtures ?? (s.nextTeams ? [{id:'legacy',teams:s.nextTeams}] : []);
 
+export function deleteSession(db,id) {
+  const index=db.sessions.findIndex(s=>s.id===id);
+  if(index<0)throw Error('이미 삭제된 모임이에요.');
+  db.sessions.splice(index,1);
+  if(db.active===id)db.active=db.sessions.at(-1)?.id ?? null;
+}
+
+export function deletionDetails(s,id) {
+  const involves=m=>id===undefined || ids(m).includes(id);
+  const matches=s.matches.filter(involves);
+  return {
+    queued:fixtures(s).filter(involves).length,
+    playing:matches.filter(m=>m.status==='live').length,
+    completed:matches.filter(m=>m.status==='done').length,
+    voided:matches.filter(m=>m.status==='void').length
+  };
+}
+
+// Removing a registration is permanent. A departure only sets the left flag.
+export function deletePlayer(s,id) {
+  const index=s.players.findIndex(p=>p.id===id);
+  if(index<0)throw Error('이미 삭제된 참가자예요.');
+  const unrelated=m=>!ids(m).includes(id);
+  s.players.splice(index,1);
+  s.fixtures=fixtures(s).filter(unrelated);
+  delete s.nextTeams;
+  s.matches=s.matches.filter(unrelated);
+  for(const m of s.matches){
+    if(Array.isArray(m.rotationBench))m.rotationBench=m.rotationBench.filter(p=>p!==id);
+    else if(m.rotationBench===id)delete m.rotationBench;
+  }
+}
+
 export function saveFixture(s, teams, id) {
   validateTeams(s, teams);
   const list=fixtures(s).slice();

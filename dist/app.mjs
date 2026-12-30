@@ -1,12 +1,18 @@
-import {participantGrid, dateChoices} from './club-board.mjs';
+import {participantGrid, dateChoices, deletePlayerButton} from './club-board.mjs';
+import {vaultKey} from './vault.mjs';
 import {matchList, gameDisplay} from './match-list.mjs';
 import {modes} from './matching.mjs';
 import {modePicker, matchReport, encounterDiagram, contactOverview, escapeHtml as e} from './encounters-ui.mjs';
 import {recordSections, playerTable, timeline} from './records.mjs';
 import {openReport} from './report.mjs';
-import {grades, gradeLabel, players, recordPlayers, correctResult, setResultVoided, eligiblePlayers, arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures, autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible, saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finish, today, example} from './model.mjs';
+import {
+  grades, gradeLabel, players, recordPlayers, correctResult, setResultVoided, eligiblePlayers,
+  arrive, waitStart, live, done, ids, counts, waiting, freeCourts, addPlayers, session, fixtures,
+  autoFixture, queueRotationRounds, rotationRoundCount, rotationRoundChoices, rotationEligible,
+  saveFixture, dropFixture, clearFixtures, readyFixtures, fillNextCourt, startFixture, finish, today,
+  deleteSession, deletePlayer, deletionDetails
+} from './model.mjs';
 const $ = q => document.querySelector(q);
-const key = 'minton-lightning.v1';
 const paths={
  download:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
  copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h1"/>',
@@ -29,9 +35,7 @@ const paths={
 };
 function icon(n,size=18){return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">${paths[n] || ''}</svg>`}
 const tabs={board:['grid','대진 보드'],people:['users','참가자'],history:['book','경기 기록']};
-let raw=null, db, storageOK=true;
-try{raw=localStorage.getItem(key); db=raw && JSON.parse(raw)}catch{storageOK=false}
-if(!db?.sessions?.length){const initial=example();db={active:initial.id,sessions:[initial]};if(storageOK)try{raw=JSON.stringify(db);localStorage.setItem(key,raw)}catch{storageOK=false}}
+let vault, db, saving=false;
 let tab='board', search='', timer;
 let pendingPlan=null;
 let recordView={};
@@ -50,29 +54,64 @@ function move(t){location.hash=t;if(tab===t)render();}
 function render(){
   tab=Object.hasOwn(tabs,location.hash.slice(1))?location.hash.slice(1):'board';
   const s=current();
+  if(!s)presenting=false;
   document.body.classList.toggle('presenting',presenting);
+  if(!s){
+    $('#nav').innerHTML='';
+    $('#session-btn').innerHTML=icon('plus',16)+'새 모임 시작';
+    $('#app').innerHTML=`<section class="panel no-meetings">${icon('calendar',36)}<h1>등록된 모임이 없어요</h1>${action('new','새 모임 시작','btn primary','plus')}</section>`;
+    return;
+  }
   if(presenting){
     $('#app').innerHTML=gameDisplay(s)+action('exit-display','<span class="sr">전체화면 닫기</span>','display-exit','close');
     return;
   }
   $('#nav').innerHTML=Object.entries(tabs).map(([k,[i,n]])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${icon(i,17)}${n}</a>`).join('');
-  $('#session-btn').innerHTML=icon(s.demo?'plus':'layers',16)+(s.demo?'내 모임 시작':'모임 전환');
+  $('#session-btn').innerHTML=icon('layers',16)+'모임 전환';
   const pages={board,people:roster,history};
   const content=pages[tab](s);
-  $('#app').innerHTML=content+`<footer><span>${icon('bolt',14)} 민턴번개</span><span>${storageOK?'이 브라우저에 자동 저장':'브라우저 저장 불가 · 현재 화면에서만 유지'}</span></footer>`;
+  $('#app').innerHTML=content+`<footer><span>${icon('bolt',14)} 민턴번개</span><span>이 브라우저에 자동 저장</span></footer>`;
 }
-function change(fn,message){
+function applyDatabase(next){
+  if(db.active!==next.active){
+    search='';fixturePlayer='';recordView={};
+    Object.assign(boardFilters,{state:'all',grade:'all',sort:'wait'});
+  }
+  db=next;
+  const s=current();
+  if(!s?.players.some(p=>p.id===fixturePlayer))fixturePlayer='';
+  if(!s?.players.some(p=>p.id===recordView.player))recordView.player='';
+  pendingPlan=null;
+  if($('#modal').open)$('#modal').close();
+  render();
+}
+async function change(fn,message,after){
+  if(saving){notify('저장 중이에요. 잠시 뒤 다시 시도해 주세요.');return}
+  saving=true;
   try{
-    if(storageOK && localStorage.getItem(key)!==raw){refreshExternal();notify('다른 탭의 변경을 반영했어요. 다시 시도해 주세요.');return}
     const next=structuredClone(db), s=next.sessions.find(x=>x.id===next.active);
     const result=fn(s,next);
-    if(storageOK){const serialized=JSON.stringify(next);localStorage.setItem(key,serialized);raw=serialized;}
-    db=next;if($('#modal').open)$('#modal').close();render();
+    if(!await vault.save(next)){
+      await refreshExternal();
+      notify('다른 탭의 변경을 반영했어요. 다시 시도해 주세요.');
+      return;
+    }
+    applyDatabase(next);
     if(message)notify(typeof message==='function'?message(result):message);
-  }catch(err){const x=$('#form-error');if($('#modal').open && x)x.textContent=err.message;else notify(err.message)}
+    if(after)after();
+  }catch(err){
+    const x=$('#form-error');
+    const text=err.name==='QuotaExceededError'?'저장 공간이 부족해요. 변경 사항은 저장되지 않았어요.':err.message;
+    if($('#modal').open && x)x.textContent=text;else notify(text);
+  }finally{saving=false}
 }
-function refreshExternal(){try{const updated=localStorage.getItem(key);if(!updated){location.reload();return}const parsed=JSON.parse(updated);if(!parsed.sessions?.length)return;db=parsed;raw=updated;if($('#modal').open)$('#modal').close();render()}catch{notify('모임 정보를 불러오지 못했어요.')}}
-window.addEventListener('storage',ev=>{if(ev.key===key||ev.key===null)refreshExternal()});
+async function refreshExternal(){
+  try{
+    const updated=await vault.refresh();
+    if(updated)applyDatabase(updated);
+  }catch{location.reload()}
+}
+window.addEventListener('storage',ev=>{if(ev.key===vaultKey||ev.key===null)refreshExternal()});
 function scrollToFixtures(){
   if(!presenting && location.hash==='#matches') requestAnimationFrame(()=>$('#matches')?.scrollIntoView());
 }
@@ -158,9 +197,18 @@ function roster(s){
  return subHead(s,'참가자',action('add','참가자 추가','btn primary','plus'))+`<div class="panel roster"><div class="list-top"><h2>참가 명단 <small>${players(s).length}</small></h2><label class="search">${icon('search',16)}<input id="search" type="search" value="${e(search)}" placeholder="이름 검색" aria-label="참가자 이름 검색"></label></div><div id="people-rows">${peopleRows(s)}</div></div>`
 }
 function peopleRows(s){
- const total=counts(s), all=players(s).filter(p=>p.name.toLowerCase().includes(search.toLowerCase()));
+ const total=counts(s), all=s.players.filter(p=>p.name.toLowerCase().includes(search.toLowerCase()));
  if(!all.length)return '<div class="empty">'+(search?'검색한 이름이 없어요.':'참가자를 추가해 첫 대진을 준비하세요.')+'</div>';
- return all.map(p=>{const m=live(s).find(m=>ids(m).includes(p.id));return `<div class="person-row"><span class="avatar">${e(p.name.slice(-2))}</span><div class="person-name"><b>${e(p.name)}</b><small>${gradeLabel(p.grade)} · ${total.get(p.id)||0}게임</small></div><span class="pill ${m?'inplay':p.rest || p.expected?'rest':'wait'}">${m?e(m.courtName)+' 경기 중':p.expected?'도착 예정':p.rest?'휴식 중':'대기 중'}</span>${action('player','관리','small-btn','',p.id)}</div>`}).join('')
+ const row=p=>{
+   const m=live(s).find(m=>ids(m).includes(p.id));
+   const status=p.left?'귀가':m?e(m.courtName)+' 경기 중':p.expected?'도착 예정':p.rest?'휴식 중':'대기 중';
+   return `<div class="person-row"><span class="avatar">${e(p.name.slice(-2))}</span>
+     <div class="person-name"><b>${e(p.name)}</b><small>${gradeLabel(p.grade)} · ${total.get(p.id)||0}게임</small></div>
+     <span class="pill ${m?'inplay':p.rest || p.expected || p.left?'rest':'wait'}">${status}</span>
+     ${p.left?'':action('player','관리','small-btn','',p.id)}${deletePlayerButton(p)}</div>`;
+ };
+ const left=all.filter(p=>p.left);
+ return all.filter(p=>!p.left).map(row).join('')+(left.length?`<details class="departed" ${search?'open':''}><summary>귀가한 참가자 ${left.length}명</summary>${left.map(row).join('')}</details>`:'');
 }
 function history(s){
  if(recordView.session!==s.id)recordView={session:s.id,sort:'few',order:'first',player:''};
@@ -203,8 +251,34 @@ function syncDateChoices(value){
 }
 function sessions(){
  const s=current();
- modal('모임 전환',`<div class="manage-list">${db.sessions.map(x=>`<button class="switch-row" data-action="switch" data-id="${e(x.id)}"><span><b>${e(x.name)}</b><small>${x.demo?'예시 모임 · ':''}${dateLabel(x.date)}</small></span>${x.id===s.id?icon('done'):icon('chev',16)}</button>`).join('')}</div>${action('new','새 모임 시작','btn primary wide','plus')}`)
+ modal('모임 전환',`<div class="manage-list">${db.sessions.map(x=>`<div class="meeting-row">
+   <button class="switch-row" data-action="switch" data-id="${e(x.id)}"><span><b>${e(x.name)}</b><small>${x.demo?'예시 모임 · ':''}${dateLabel(x.date)}</small></span>${x.id===s.id?icon('done'):icon('chev',16)}</button>
+   <button type="button" class="small-btn delete-meeting" data-action="delete-session-check" data-id="${e(x.id)}" aria-label="${e(x.name)} 모임 삭제">삭제</button>
+ </div>`).join('')}</div>${action('new','새 모임 시작','btn primary wide','plus')}`);
 }
+
+function confirmDeletion(id,meeting){
+ const s=meeting?db.sessions.find(x=>x.id===id):current();
+ const target=meeting?s:person(s,id);
+ if(!target)return;
+ const {queued,playing,completed,voided}=deletionDetails(s,meeting?undefined:id);
+ const summary=[
+   meeting && '참가자 '+s.players.length+'명',queued && '예정 '+queued+'경기',
+   playing && '진행 중 '+playing+'경기',completed && '완료 '+completed+'경기',voided && '기록 취소 '+voided+'경기'
+ ].filter(Boolean).join(' · ');
+ const note=meeting?'이 모임의 참가자와 대진, 경기 기록을 모두 삭제해요.':
+   completed || voided?'이 참가자가 포함된 경기를 모두 삭제해요. 함께 뛴 사람들의 해당 경기 기록도 사라져요.':
+   playing?'이 참가자의 진행 중인 경기를 취소하고, 관련 대진과 참가 등록을 삭제해요.':
+   queued?'이 참가자와 이 사람이 포함된 예정 대진을 삭제해요.':
+   '참가 명단과 경기 기록에서 삭제해요.';
+ modal(meeting?'모임을 삭제할까요?':'참가자를 삭제할까요?',`
+   <div class="deletion-summary"><strong>${e(target.name)}</strong>${meeting?'<span>'+dateLabel(s.date)+'</span>':''}
+   ${summary?'<span>'+summary+'</span>':''}</div>
+   <p class="modal-copy">${note} 삭제 후에는 복구할 수 없어요.</p>
+   ${!meeting && !target.left?action('player','이름만 수정하기','text-button rename-link','edit',id):''}
+   <div class="modal-actions clear-actions">${action(meeting?'sessions':'close','취소')}${action(meeting?'delete-session':'delete-player',meeting?'모임 삭제':'참가자 삭제','btn clear-confirm','',id)}</div>`);
+}
+
 function manualDialog(draft, mode='new'){
  const record=mode==='record', editing=mode!=='new';
  const s=current(), queue=record?recordPlayers(s):eligiblePlayers(s);
@@ -297,7 +371,16 @@ document.addEventListener('click',ev=>{
  case 'exit-display':closeDisplay();break;
  case 'close':$('#modal').close();break;
  case 'new':newMeeting();break;
- case 'switch':change((s,db)=>{db.active=id},'모임을 전환했어요.');search='';move('board');break;
+ case 'sessions':sessions();break;
+ case 'delete-session-check':confirmDeletion(id,true);break;
+ case 'delete-player-check':confirmDeletion(id,false);break;
+ case 'delete-session':
+   change((_,next)=>deleteSession(next,id),'모임을 삭제했어요.');
+   break;
+ case 'delete-player':
+   change(s=>deletePlayer(s,id),'참가자를 삭제했어요.');
+   break;
+ case 'switch':change((s,db)=>{db.active=id},'모임을 전환했어요.',()=>move('board'));break;
  case 'add':modal('참가자 추가',`<form data-form="add">${label('이름 또는 닉네임','<textarea name="names" rows="3" required autofocus placeholder="예: 지우, 민준, 서연, 도윤"></textarea>')}<p class="help">여러 명은 쉼표나 줄바꿈으로 구분해 주세요.</p>${label('급수',`<select name="grade">${opts('미지정')}</select>`)}${arrivalField()}${submit('참가자 등록')}</form>`);break;
  case 'courts':courtsDialog();break;
  case 'edit-court':{
@@ -374,7 +457,7 @@ document.addEventListener('click',ev=>{
  case 'leave':change(s=>{if(live(s).some(m=>ids(m).includes(id)))throw Error('경기 중인 참가자예요.');person(s,id).left=true},'귀가 처리했어요.');break;
  }
 });
-$('#session-btn').onclick=()=>current().demo && db.sessions.length===1?newMeeting():sessions();
+$('#session-btn').onclick=()=>current()?sessions():newMeeting();
 const split=txt=>String(txt||'').split(/[,\n，]/);
 document.addEventListener('submit',ev=>{
  const f=ev.target;if(!f.dataset.form)return;ev.preventDefault();
@@ -394,8 +477,7 @@ document.addEventListener('submit',ev=>{
  const x=session(name,n,v.date);
  if(v.capacity){const cap=Number(v.capacity);if(!Number.isSafeInteger(cap)||cap<4)throw Error('정원은 4명 이상의 정수로 입력해 주세요.');x.capacity=cap}
  if(Object.hasOwn(modes,v.mode))x.mode=v.mode;
- if(v.names.trim())addPlayers(x,split(v.names),'미지정',{expected:v.arrival==='expected'});db.sessions.push(x);db.active=x.id},'새 모임을 시작했어요.');
- if(!$('#modal').open){search='';move('board')}break;
+ if(v.names.trim())addPlayers(x,split(v.names),'미지정',{expected:v.arrival==='expected'});db.sessions.push(x);db.active=x.id},'새 모임을 시작했어요.',()=>move('board'));break;
  case 'add':change(s=>addPlayers(s,split(v.names),v.grade,{expected:v.arrival==='expected'}),'참가자를 등록했어요.');break;
  case 'edit-player':change(s=>{if(!name)throw Error('이름을 입력해 주세요.');if(players(s).some(p=>p.id!==id && p.name===name))throw Error('이미 등록된 이름이에요.');const p=person(s,id);p.name=name;p.grade=v.grade},'참가자 정보를 저장했어요.');break;
  case 'edit-court':
@@ -433,8 +515,15 @@ document.addEventListener('change',ev=>{
    $('#contact-person').focus();
  }
 });
-$('#modal').addEventListener('close',()=>{pendingPlan=null});
+$('#modal').addEventListener('close',()=>{
+  if(!$('#modal').open){pendingPlan=null;$('#modal-inner').innerHTML=''}
+});
 document.addEventListener('input',ev=>{if(ev.target.id==='search'){search=ev.target.value;$('#people-rows').innerHTML=peopleRows(current())}});
 $('#modal').addEventListener('click',ev=>{if(ev.target!==$('#modal'))return;const rect=$('#modal').getBoundingClientRect();if(ev.clientX<rect.left||ev.clientX>rect.right||ev.clientY<rect.top||ev.clientY>rect.bottom)$('#modal').close()});
-render();
-scrollToFixtures();
+export function startBoard(store){
+  vault=store;
+  db=store.data;
+  render();
+  scrollToFixtures();
+  return refreshExternal();
+}

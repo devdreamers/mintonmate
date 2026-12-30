@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {session,addPlayers,assign,finish,live,waiting,saveFixture} from '../dist/model.mjs';
+import {example} from '../dist/model.mjs';
+import {vaultKey as key} from '../dist/vault.mjs';
 import {gameDisplay,matchList} from '../dist/match-list.mjs';
 
 test('display only contains current games and explicitly saved fixtures',()=>{
@@ -33,7 +35,15 @@ test('home and legacy link embed the list; display mode enters, updates and exit
   globalThis.location={hash:'#board'};
   globalThis.requestAnimationFrame=fn=>fn();
   globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
-  await import('../dist/app.mjs');
+  const {startBoard}=await import('../dist/app.mjs');
+  const sample=example();
+  const initial={active:sample.id,sessions:[sample]};
+  const store={
+    data:initial,save(value){data.set(key,JSON.stringify(value));return true},
+    refresh(){return JSON.parse(data.get(key))}
+  };
+  store.save(initial);
+  await startBoard(store);
   const app=element('#app'), nav=element('#nav');
   assert.doesNotMatch(nav.innerHTML,/#matches/);
   assert.match(app.innerHTML,/id="fixture-list"/);
@@ -41,18 +51,18 @@ test('home and legacy link embed the list; display mode enters, updates and exit
   assert.doesNotMatch(app.innerHTML,/출석|attendance|checkin/);
   location.hash='#matches';winEvents.get('hashchange')();
   assert.match(app.innerHTML,/코트 현황/);
-  const click=action=>docEvents.get('click')({target:{closest:()=>({dataset:{action}})}});
+  const click=(action,id)=>docEvents.get('click')({target:{closest:()=>({dataset:{action,id}})}});
   // Mobile fallback without a native fullscreen API.
   click('enter-display');
   assert.ok(bodyClasses.has('presenting'));
   assert.match(app.innerHTML,/현재 경기 중/);
   assert.doesNotMatch(app.innerHTML,/id="fixture-list"|대기 명단|코트 관리|대진 옵션/);
-  const key='minton-lightning.v1', db=JSON.parse(data.get(key));
+  const db=JSON.parse(data.get(key));
   const meeting=db.sessions[0];
   meeting.checkinToken='old-room';
   meeting.players[0].checkinId=5;
   for(const m of live(meeting))finish(meeting,m.id);
-  data.set(key,JSON.stringify(db));winEvents.get('storage')({key});
+  data.set(key,JSON.stringify(db));await winEvents.get('storage')({key});
   assert.match(app.innerHTML,/진행 중인 경기가 없어요/);
   docEvents.get('keydown')({key:'Escape',preventDefault(){}});
   assert.ok(!bodyClasses.has('presenting'));
@@ -85,7 +95,7 @@ test('home and legacy link embed the list; display mode enters, updates and exit
   addPlayers(other,['A','B','C','D']);
   other.nextTeams=[other.players.slice(0,2).map(p=>p.id),other.players.slice(2).map(p=>p.id)];
   db.sessions.push(other);
-  data.set(key,JSON.stringify(db));winEvents.get('storage')({key});
+  data.set(key,JSON.stringify(db));await winEvents.get('storage')({key});
 
   // Keep encounter counts in the registration diagram, off the court and player controls.
   assert.doesNotMatch(app.innerHTML,/이전 만남 기록/);
@@ -119,9 +129,28 @@ test('home and legacy link embed the list; display mode enters, updates and exit
   assert.match(element('#modal-inner').innerHTML,/2경기.*필터로 숨긴 대진/);
   click('close');
   assert.deepEqual(JSON.parse(data.get(key)),db);
-  click('clear-fixtures');click('confirm-clear-fixtures');
+  click('clear-fixtures');await click('confirm-clear-fixtures');
   assert.equal(modal.open,false);
   assert.deepEqual(JSON.parse(data.get(key)).sessions,[{...meeting,fixtures:[]},other]);
   assert.doesNotMatch(app.innerHTML,/data-action="clear-fixtures"/);
   assert.match(app.innerHTML,/아직 만든 대진이 없어요/);
+  click('delete-player-check',playing.id);
+  assert.match(inner.innerHTML,/진행 중 1경기/);
+  click('close');
+  assert.equal(JSON.parse(data.get(key)).sessions[0].players.length,12);
+  await click('delete-player',playing.id);
+  assert.ok(!data.get(key).includes(playing.id));
+  assert.ok(!app.innerHTML.includes(playing.name));
+  click('sessions');
+  assert.match(inner.innerHTML,/모임 삭제/);
+  click('delete-session-check',meeting.id);
+  assert.match(inner.innerHTML,/복구할 수 없어요/);
+  click('sessions');
+  assert.equal(JSON.parse(data.get(key)).sessions.length,2);
+  await click('delete-session',meeting.id);
+  assert.match(app.innerHTML,/다른 모임/);
+  await click('delete-session',other.id);
+  assert.match(app.innerHTML,/등록된 모임이 없어요/);
+  assert.equal(nav.innerHTML,'');
+  assert.deepEqual(JSON.parse(data.get(key)),{active:null,sessions:[]});
 });

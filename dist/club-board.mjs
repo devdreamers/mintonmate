@@ -7,6 +7,10 @@ function options(values,current){
   return Object.entries(values).map(([value,label])=>`<option value="${e(value)}" ${current===value?'selected':''}>${e(label)}</option>`).join('');
 }
 
+export function deletePlayerButton(p) {
+  return `<button type="button" class="remove-member" data-action="delete-player-check" data-id="${e(p.id)}" aria-label="${e(p.name)} 참가자 삭제" title="참가자 삭제" aria-haspopup="dialog">×</button>`;
+}
+
 export function participantGrid(s, filters) {
   const games=counts(s);
   const positions=new Map(waiting(s).map((p,i)=>[p.id,i+1]));
@@ -24,9 +28,10 @@ export function participantGrid(s, filters) {
   const cards=visible.map(p=>{
     const status=state(p);
     const detail=status==='expected'?'도착 예정':status==='playing'?courts.get(p.id)+' 경기 중':status==='rest'?'휴식 중':'대기 '+positions.get(p.id)+'번';
-    return `<button type="button" class="member-tile ${status}" data-action="player" data-id="${e(p.id)}">
-      <strong>${e(p.name)}</strong><span class="member-grade">${e(gradeLabel(p.grade))}</span>
-      <span class="member-state">${e(detail)}</span><small>${games.get(p.id)||0}게임</small></button>`;
+    const grade=p.grade==='미지정'?'':`<span class="member-grade">${e(gradeLabel(p.grade))}</span>`;
+    return `<div class="member-card"><button type="button" class="member-tile ${status}" data-action="player" data-id="${e(p.id)}">
+      <span class="member-title"><strong>${e(p.name)}</strong>${grade}</span>
+      <span class="member-state">${e(detail)}</span><small>${games.get(p.id)||0}게임</small></button>${deletePlayerButton(p)}</div>`;
   }).join('');
   return `<div class="member-filters"><div role="group" aria-label="참가 상태">${chips}</div>
     <label><span class="sr">급수 필터</span><select id="board-grade">${options(gradeOptions,filters.grade)}</select></label>
